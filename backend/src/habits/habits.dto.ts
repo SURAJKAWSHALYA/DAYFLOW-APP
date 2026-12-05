@@ -1,0 +1,110 @@
+import { HabitFrequency, HabitLogStatus } from '../shared';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export class CreateHabitDto {
+  @ApiProperty({ example: 'Study daily' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ enum: HabitFrequency, default: HabitFrequency.DAILY })
+  @IsOptional()
+  @IsEnum(HabitFrequency)
+  frequency?: HabitFrequency;
+
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  daysOfWeek?: number[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  targetValue?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  unit?: string;
+
+  @IsOptional()
+  @Matches(/^\d{2}:\d{2}$/)
+  reminderTime?: string;
+}
+
+export class UpdateHabitDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string | null;
+
+  @IsOptional()
+  @IsEnum(HabitFrequency)
+  frequency?: HabitFrequency;
+
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  daysOfWeek?: number[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  targetValue?: number;
+
+  @IsOptional()
+  @IsString()
+  unit?: string | null;
+
+  @IsOptional()
+  @Matches(/^\d{2}:\d{2}$/)
+  reminderTime?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class CheckInHabitDto {
+  @ApiPropertyOptional({ example: '2026-12-05' })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  logDate?: string;
+
+  @ApiPropertyOptional({ enum: HabitLogStatus, default: HabitLogStatus.COMPLETED })
+  @IsOptional()
+  @IsEnum(HabitLogStatus)
+  status?: HabitLogStatus;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  value?: number;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}

@@ -1,0 +1,187 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiFetch, clearTokens, setTokens } from './api';
+import { ThemeMode, useTheme } from './theme-context';
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  displayName: string;
+  timezone: string;
+  preferences?: {
+    theme: ThemeMode;
+    weekStartsOn: string;
+    timeFormat: string;
+    dailyFocusTarget: number;
+    workDayStart: string;
+    workDayEnd: string;
+  };
+  notificationPreferences?: {
+    dailyPlanningEnabled: boolean;
+    planningTime: string;
+    morningSummaryEnabled: boolean;
+    morningSummaryTime: string;
+    habitRemindersEnabled: boolean;
+    overdueAlertsEnabled: boolean;
+    weeklyReviewEnabled: boolean;
+    quietHoursStart: string | null;
+    quietHoursEnd: string | null;
+    soundEnabled: boolean;
+  };
+}
+
+interface AuthContextValue {
+  user: UserProfile | null;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (
+    email: string,
+    password: string,
+    displayName: string,
+    timezone?: string,
+  ) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue>({
+  user: null,
+  loading: true,
+  login: async () => {},
+  register: async () => {},
+  logout: async () => {},
+  refreshUser: async () => {},
+});
+
+const USER_CACHE_KEY = 'dayflow_user';
+
+function readCachedUser(): UserProfile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as UserProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(profile: UserProfile | null) {
+  if (typeof window === 'undefined') return;
+  if (profile) {
+    localStorage.setItem(USER_CACHE_KEY, JSON.stringify(profile));
+  } else {
+    localStorage.removeItem(USER_CACHE_KEY);
+  }
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const { setTheme } = useTheme();
+
+  const applyUser = useCallback(
+    (profile: UserProfile | null) => {
+      setUser(profile);
+      writeCachedUser(profile);
+      if (profile?.preferences?.theme) {
+        setTheme(profile.preferences.theme);
+      }
+    },
+    [setTheme],
+  );
+
+  const refreshUser = useCallback(async () => {
+    const token =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('dayflow_access_token')
+        : null;
+    if (!token) {
+      applyUser(null);
+      setLoading(false);
+      return;
+    }
+
+    const cached = readCachedUser();
+    if (cached) {
+      setUser(cached);
+      setLoading(false);
+    }
+
+    try {
+      const me = await apiFetch<UserProfile>('/users/me');
+      applyUser(me);
+    } catch {
+      clearTokens();
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [applyUser]);
+
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
+
+  const login = async (email: string, password: string) => {
+    const res = await apiFetch<{
+      accessToken: string;
+      refreshToken: string;
+      user: UserProfile;
+    }>(
+      '/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      },
+      false,
+    );
+    setTokens(res.accessToken, res.refreshToken);
+    applyUser(res.user);
+    setLoading(false);
+  };
+
+  const register = async (
+    email: string,
+    password: string,
+    displayName: string,
+    timezone = 'Asia/Colombo',
+  ) => {
+    const res = await apiFetch<{
+      accessToken: string;
+      refreshToken: string;
+      user: UserProfile;
+    }>(
+      '/auth/register',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password, displayName, timezone }),
+      },
+      false,
+    );
+    setTokens(res.accessToken, res.refreshToken);
+    applyUser(res.user);
+    setLoading(false);
+  };
+
+  const logout = async () => {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' }, false);
+    } catch {
+      // Ignore logout network failure
+    } finally {
+      clearTokens();
+      setUser(null);
+    }
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}

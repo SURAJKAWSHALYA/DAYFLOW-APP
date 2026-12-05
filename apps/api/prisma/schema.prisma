@@ -1,0 +1,573 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TaskPriority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum TaskStatus {
+  PENDING
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DEFERRED
+}
+
+enum PlanningTier {
+  MUST_DO
+  SHOULD_DO
+  COULD_DO
+}
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  CUSTOM
+}
+
+enum ScheduleStatus {
+  PLANNED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum ThemePreference {
+  DARK
+  LIGHT
+  SYSTEM
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum GoalType {
+  SHORT_TERM
+  MEDIUM_TERM
+  LONG_TERM
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum MilestoneStatus {
+  PENDING
+  COMPLETED
+}
+
+enum HabitFrequency {
+  DAILY
+  WEEKLY
+  CUSTOM
+}
+
+enum HabitLogStatus {
+  COMPLETED
+  SKIPPED
+  MISSED
+}
+
+enum FocusSessionType {
+  POMODORO_25
+  DEEP_50
+  CUSTOM
+  BREAK
+}
+
+enum FocusSessionStatus {
+  ACTIVE
+  COMPLETED
+  INTERRUPTED
+}
+
+enum NoteType {
+  QUICK
+  JOURNAL
+  ACADEMIC
+  PROJECT
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  READ
+  DISMISSED
+}
+
+enum PushDeliveryStatus {
+  NOT_APPLICABLE
+  DELIVERED
+  SKIPPED
+  FAILED
+}
+
+model User {
+  id                   String    @id @default(uuid()) @db.Uuid
+  authUserId           String?   @unique @map("auth_user_id") @db.Uuid
+  email                String    @unique @db.VarChar(255)
+  passwordHash         String    @map("password_hash") @db.VarChar(255)
+  displayName          String    @map("display_name") @db.VarChar(120)
+  timezone             String    @default("Asia/Colombo") @db.VarChar(64)
+  refreshTokenHash     String?   @map("refresh_token_hash") @db.VarChar(255)
+  resetTokenHash       String?   @map("reset_token_hash") @db.VarChar(255)
+  resetTokenExpiresAt  DateTime? @map("reset_token_expires_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  preferences             UserPreference?
+  notificationPreferences NotificationPreference?
+  categories              Category[]
+  tasks                   Task[]
+  taskSchedules           TaskSchedule[]
+  recurringRules          RecurringRule[]
+  projects                Project[]
+  goals                   Goal[]
+  milestones              Milestone[]
+  habits                  Habit[]
+  focusSessions           FocusSession[]
+  timeLogs                TimeLog[]
+  dailyReviews            DailyReview[]
+  notifications           Notification[]
+  pushSubscriptions       PushSubscription[]
+  notes                   Note[]
+  attachments             Attachment[]
+
+  @@map("users")
+}
+
+model UserPreference {
+  id               String          @id @default(uuid()) @db.Uuid
+  userId           String          @unique @map("user_id") @db.Uuid
+  theme            ThemePreference @default(SYSTEM)
+  weekStartsOn     String          @default("MONDAY") @map("week_starts_on") @db.VarChar(16)
+  dateFormat       String          @default("YYYY-MM-DD") @map("date_format") @db.VarChar(32)
+  timeFormat       String          @default("24H") @map("time_format") @db.VarChar(8)
+  dailyFocusTarget Int             @default(120) @map("daily_focus_target")
+  workDayStart     String          @default("08:00") @map("work_day_start") @db.VarChar(5)
+  workDayEnd       String          @default("22:00") @map("work_day_end") @db.VarChar(5)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+model NotificationPreference {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @unique @map("user_id") @db.Uuid
+  dailyPlanningEnabled  Boolean  @default(true) @map("daily_planning_enabled")
+  planningTime          String   @default("21:00") @map("planning_time") @db.VarChar(5)
+  morningSummaryEnabled Boolean  @default(true) @map("morning_summary_enabled")
+  morningSummaryTime    String   @default("07:30") @map("morning_summary_time") @db.VarChar(5)
+  habitRemindersEnabled Boolean  @default(true) @map("habit_reminders_enabled")
+  overdueAlertsEnabled  Boolean  @default(true) @map("overdue_alerts_enabled")
+  weeklyReviewEnabled   Boolean  @default(true) @map("weekly_review_enabled")
+  quietHoursStart       String?  @map("quiet_hours_start") @db.VarChar(5)
+  quietHoursEnd         String?  @map("quiet_hours_end") @db.VarChar(5)
+  soundEnabled          Boolean  @default(true) @map("sound_enabled")
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model Category {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  name      String   @db.VarChar(80)
+  color     String   @default("#38BDF8") @db.VarChar(20)
+  icon      String   @default("layers") @db.VarChar(50)
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks Task[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("categories")
+}
+
+model Task {
+  id               String        @id @default(uuid()) @db.Uuid
+  userId           String        @map("user_id") @db.Uuid
+  categoryId       String?       @map("category_id") @db.Uuid
+  projectId        String?       @map("project_id") @db.Uuid
+  goalId           String?       @map("goal_id") @db.Uuid
+  parentTaskId     String?       @map("parent_task_id") @db.Uuid
+  recurringRuleId  String?       @map("recurring_rule_id") @db.Uuid
+  occurrenceDate   DateTime?     @map("occurrence_date") @db.Date
+  title            String        @db.VarChar(255)
+  description      String?       @db.Text
+  notes            String?       @db.Text
+  priority         TaskPriority  @default(MEDIUM)
+  status           TaskStatus    @default(PENDING)
+  planningTier     PlanningTier? @map("planning_tier")
+  estimatedMinutes Int?          @map("estimated_minutes")
+  actualMinutes    Int?          @map("actual_minutes")
+  dueAt            DateTime?     @map("due_at") @db.Timestamptz(6)
+  completedAt      DateTime?     @map("completed_at") @db.Timestamptz(6)
+  deletedAt        DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  project       Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  goal          Goal?          @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  parentTask    Task?          @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks      Task[]         @relation("TaskSubtasks")
+  recurringRule RecurringRule? @relation("RuleInstances", fields: [recurringRuleId], references: [id], onDelete: SetNull)
+
+  schedules     TaskSchedule[]
+  reminders     TaskReminder[]
+  focusSessions FocusSession[]
+  timeLogs      TimeLog[]
+  notifications Notification[]
+  linkedNotes   Note[]
+  attachments   Attachment[]
+
+  dependencies TaskDependency[] @relation("DependentTask")
+  dependents   TaskDependency[] @relation("BlockingTask")
+
+  @@unique([recurringRuleId, occurrenceDate])
+  @@index([userId, status, deletedAt])
+  @@index([userId, dueAt])
+  @@index([categoryId])
+  @@index([projectId])
+  @@index([goalId])
+  @@index([parentTaskId])
+  @@map("tasks")
+}
+
+model TaskDependency {
+  id              String @id @default(uuid()) @db.Uuid
+  taskId          String @map("task_id") @db.Uuid
+  dependsOnTaskId String @map("depends_on_task_id") @db.Uuid
+
+  task          Task @relation("DependentTask", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOnTask Task @relation("BlockingTask", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnTaskId])
+  @@map("task_dependencies")
+}
+
+model TaskSchedule {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  taskId         String         @map("task_id") @db.Uuid
+  startAt        DateTime       @map("start_at") @db.Timestamptz(6)
+  endAt          DateTime       @map("end_at") @db.Timestamptz(6)
+  scheduleStatus ScheduleStatus @default(PLANNED) @map("schedule_status")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startAt, endAt])
+  @@index([taskId])
+  @@map("task_schedules")
+}
+
+model TaskReminder {
+  id           String    @id @default(uuid()) @db.Uuid
+  taskId       String    @map("task_id") @db.Uuid
+  remindAt     DateTime  @map("remind_at") @db.Timestamptz(6)
+  channel      String    @default("BOTH") @db.VarChar(20)
+  enabled      Boolean   @default(true)
+  snoozedUntil DateTime? @map("snoozed_until") @db.Timestamptz(6)
+  sentAt       DateTime? @map("sent_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, remindAt])
+  @@index([taskId])
+  @@map("task_reminders")
+}
+
+model RecurringRule {
+  id             String              @id @default(uuid()) @db.Uuid
+  userId         String              @map("user_id") @db.Uuid
+  title          String              @db.VarChar(255)
+  description    String?             @db.Text
+  categoryId     String?             @map("category_id") @db.Uuid
+  priority       TaskPriority        @default(MEDIUM)
+  estimatedMinutes Int?              @map("estimated_minutes")
+  frequency      RecurrenceFrequency
+  interval       Int                 @default(1)
+  daysOfWeek     Json?               @map("days_of_week")
+  startsAt       DateTime            @map("starts_at") @db.Timestamptz(6)
+  endsAt         DateTime?           @map("ends_at") @db.Timestamptz(6)
+  isActive       Boolean             @default(true) @map("is_active")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instances Task[] @relation("RuleInstances")
+
+  @@index([userId, isActive])
+  @@map("recurring_rules")
+}
+
+model Project {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  goalId      String?       @map("goal_id") @db.Uuid
+  name        String        @db.VarChar(160)
+  description String?       @db.Text
+  status      ProjectStatus @default(ACTIVE)
+  startDate   DateTime?     @map("start_date") @db.Date
+  deadline    DateTime?     @db.Date
+  notes       String?       @db.Text
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal          Goal?          @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  tasks         Task[]
+  milestones    Milestone[]
+  focusSessions FocusSession[]
+  linkedNotes   Note[]
+  attachments   Attachment[]
+
+  @@index([userId, status])
+  @@map("projects")
+}
+
+model Goal {
+  id          String     @id @default(uuid()) @db.Uuid
+  userId      String     @map("user_id") @db.Uuid
+  title       String     @db.VarChar(200)
+  description String?    @db.Text
+  goalType    GoalType   @default(SHORT_TERM) @map("goal_type")
+  startDate   DateTime?  @map("start_date") @db.Date
+  targetDate  DateTime?  @map("target_date") @db.Date
+  status      GoalStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  milestones Milestone[]
+  projects   Project[]
+  tasks      Task[]
+
+  @@index([userId, status])
+  @@map("goals")
+}
+
+model Milestone {
+  id          String          @id @default(uuid()) @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  goalId      String?         @map("goal_id") @db.Uuid
+  projectId   String?         @map("project_id") @db.Uuid
+  title       String          @db.VarChar(200)
+  targetDate  DateTime?       @map("target_date") @db.Date
+  status      MilestoneStatus @default(PENDING)
+  completedAt DateTime?       @map("completed_at") @db.Timestamptz(6)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal    Goal?    @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([goalId])
+  @@index([projectId])
+  @@map("milestones")
+}
+
+model Habit {
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  name         String         @db.VarChar(160)
+  description  String?        @db.Text
+  frequency    HabitFrequency @default(DAILY)
+  daysOfWeek   Json?          @map("days_of_week")
+  targetValue  Decimal        @default(1) @map("target_value") @db.Decimal(10, 2)
+  unit         String?        @db.VarChar(32)
+  reminderTime String?        @map("reminder_time") @db.VarChar(5)
+  isActive     Boolean        @default(true) @map("is_active")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs HabitLog[]
+
+  @@index([userId, isActive])
+  @@map("habits")
+}
+
+model HabitLog {
+  id        String         @id @default(uuid()) @db.Uuid
+  habitId   String         @map("habit_id") @db.Uuid
+  logDate   DateTime       @map("log_date") @db.Date
+  status    HabitLogStatus @default(COMPLETED)
+  value     Decimal        @default(1) @db.Decimal(10, 2)
+  notes     String?        @db.Text
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, logDate])
+  @@index([habitId, logDate])
+  @@map("habit_logs")
+}
+
+model FocusSession {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @map("user_id") @db.Uuid
+  taskId           String?            @map("task_id") @db.Uuid
+  projectId        String?            @map("project_id") @db.Uuid
+  startedAt        DateTime           @map("started_at") @db.Timestamptz(6)
+  endedAt          DateTime?          @map("ended_at") @db.Timestamptz(6)
+  plannedMinutes   Int                @map("planned_minutes")
+  durationMinutes  Int                @default(0) @map("duration_minutes")
+  sessionType      FocusSessionType   @default(POMODORO_25) @map("session_type")
+  status           FocusSessionStatus @default(ACTIVE)
+  distractionCount Int                @default(0) @map("distraction_count")
+  notes            String?            @db.Text
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, startedAt])
+  @@map("focus_sessions")
+}
+
+model TimeLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  taskId          String   @map("task_id") @db.Uuid
+  startedAt       DateTime @map("started_at") @db.Timestamptz(6)
+  endedAt         DateTime @map("ended_at") @db.Timestamptz(6)
+  durationMinutes Int      @map("duration_minutes")
+  source          String   @default("FOCUS_TIMER") @db.VarChar(24)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+  @@index([taskId])
+  @@map("time_logs")
+}
+
+model DailyReview {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  reviewDate      DateTime @map("review_date") @db.Date
+  reflection      String?  @db.Text
+  achievements    String?  @db.Text
+  challenges      String?  @db.Text
+  energyLevel     Int?     @map("energy_level")
+  plannedMinutes  Int      @default(0) @map("planned_minutes")
+  actualMinutes   Int      @default(0) @map("actual_minutes")
+  completionRate  Decimal  @default(0) @map("completion_rate") @db.Decimal(5, 2)
+  tomorrowPlanned Boolean  @default(false) @map("tomorrow_planned")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reviewDate])
+  @@index([userId, reviewDate])
+  @@map("daily_reviews")
+}
+
+model Notification {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @map("user_id") @db.Uuid
+  taskId           String?            @map("task_id") @db.Uuid
+  title            String             @db.VarChar(200)
+  body             String             @db.Text
+  notificationType String             @map("notification_type") @db.VarChar(40)
+  dedupeKey        String             @unique @map("dedupe_key") @db.VarChar(255)
+  scheduledAt      DateTime           @map("scheduled_at") @db.Timestamptz(6)
+  sentAt           DateTime?          @map("sent_at") @db.Timestamptz(6)
+  readAt           DateTime?          @map("read_at") @db.Timestamptz(6)
+  status           NotificationStatus @default(PENDING)
+  pushStatus       PushDeliveryStatus @default(NOT_APPLICABLE) @map("push_status")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, scheduledAt])
+  @@map("notifications")
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  endpoint  String   @unique @db.Text
+  p256dh    String   @db.Text
+  auth      String   @db.Text
+  userAgent String?  @map("user_agent") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model Note {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  taskId      String?   @map("task_id") @db.Uuid
+  projectId   String?   @map("project_id") @db.Uuid
+  title       String    @db.VarChar(200)
+  content     String    @db.Text
+  noteType    NoteType  @default(QUICK) @map("note_type")
+  tags        String[]  @default([])
+  journalDate DateTime? @map("journal_date") @db.Date
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, noteType])
+  @@index([userId, journalDate])
+  @@map("notes")
+}
+
+model Attachment {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  taskId      String?  @map("task_id") @db.Uuid
+  projectId   String?  @map("project_id") @db.Uuid
+  fileName    String   @map("file_name") @db.VarChar(255)
+  storagePath String   @map("storage_path") @db.Text
+  mimeType    String   @map("mime_type") @db.VarChar(120)
+  sizeBytes   Int      @default(0) @map("size_bytes")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([projectId])
+  @@map("attachments")
+}
