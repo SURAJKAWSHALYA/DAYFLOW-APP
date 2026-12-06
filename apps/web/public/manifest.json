@@ -1,0 +1,16 @@
+{
+  "name": "DAYFLOW – Personal Life Management",
+  "short_name": "DAYFLOW",
+  "description": "Your Life. Your Time. Your Progress.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0B1120",
+  "theme_color": "#22C55E",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
