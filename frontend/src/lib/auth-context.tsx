@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, clearTokens, setTokens } from './api';
+import { ApiError, apiFetch, clearTokens, setTokens } from './api';
 import { ThemeMode, useTheme } from './theme-context';
 
 export interface UserProfile {
@@ -111,9 +111,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const me = await apiFetch<UserProfile>('/users/me');
       applyUser(me);
-    } catch {
-      clearTokens();
-      setUser(null);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        clearTokens();
+        setUser(null);
+      }
     } finally {
       setLoading(false);
     }

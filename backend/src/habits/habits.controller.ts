@@ -12,7 +12,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { CheckInHabitDto, CreateHabitDto, UpdateHabitDto } from './habits.dto';
+import { CheckInHabitDto, CreateHabitDto, ListHabitsQueryDto, UpdateHabitDto } from './habits.dto';
 import { HabitsService } from './habits.service';
 
 @ApiTags('Habits')
@@ -26,12 +26,12 @@ export class HabitsController {
   @ApiOperation({ summary: 'List habits with streaks and consistency rates' })
   findAll(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('includeArchived') includeArchived?: string,
+    @Query() query: ListHabitsQueryDto,
   ) {
     return this.habitsService.findAll(
       user.userId,
       user.timezone,
-      includeArchived === 'true',
+      query.includeArchived === true,
     );
   }
 

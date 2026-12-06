@@ -11,10 +11,9 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { NoteType } from '../shared';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { CreateNoteDto, UpdateNoteDto } from './notes.dto';
+import { CreateNoteDto, ListNotesQueryDto, UpdateNoteDto } from './notes.dto';
 import { NotesService } from './notes.service';
 
 @ApiTags('Notes & Journal')
@@ -28,11 +27,13 @@ export class NotesController {
   @ApiOperation({ summary: 'List and search notes and journal entries' })
   findAll(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('type') noteType?: NoteType,
-    @Query('search') search?: string,
-    @Query('tag') tag?: string,
+    @Query() query: ListNotesQueryDto,
   ) {
-    return this.notesService.findAll(user.userId, { noteType, search, tag });
+    return this.notesService.findAll(user.userId, {
+      noteType: query.type,
+      search: query.search,
+      tag: query.tag,
+    });
   }
 
   @Post()

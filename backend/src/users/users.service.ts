@@ -89,7 +89,7 @@ export class UsersService {
       throw new BadRequestException('Current password is incorrect');
     }
 
-    const passwordHash = await bcrypt.hash(dto.newPassword, 12);
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
     await this.prisma.user.update({
       where: { id: userId },
       data: { passwordHash, refreshTokenHash: null },

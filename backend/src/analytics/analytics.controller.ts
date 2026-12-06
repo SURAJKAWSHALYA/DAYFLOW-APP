@@ -2,6 +2,7 @@ import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { AnalyticsSummaryQueryDto, AnalyticsTrendsQueryDto } from './analytics.dto';
 import { AnalyticsService } from './analytics.service';
 
 @ApiTags('Analytics & Life Balance')
@@ -15,20 +16,27 @@ export class AnalyticsController {
   @ApiOperation({ summary: 'Get daily, weekly, or monthly productivity analytics' })
   getSummary(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('period') period: 'daily' | 'weekly' | 'monthly' = 'weekly',
-    @Query('date') date?: string,
+    @Query() query: AnalyticsSummaryQueryDto,
   ) {
-    return this.analyticsService.getSummary(user.userId, user.timezone, period, date);
+    return this.analyticsService.getSummary(
+      user.userId,
+      user.timezone,
+      query.period ?? 'weekly',
+      query.date,
+    );
   }
 
   @Get('trends')
   @ApiOperation({ summary: 'Get multi-day productivity trends for charts' })
   getTrends(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('days') days?: string,
+    @Query() query: AnalyticsTrendsQueryDto,
   ) {
-    const parsedDays = Math.min(90, Math.max(3, Number(days) || 14));
-    return this.analyticsService.getTrends(user.userId, user.timezone, parsedDays);
+    return this.analyticsService.getTrends(
+      user.userId,
+      user.timezone,
+      query.days ?? 14,
+    );
   }
 
   @Get('life-balance')

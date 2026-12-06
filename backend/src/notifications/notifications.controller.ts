@@ -10,17 +10,32 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsObject, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsString, IsUrl, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { NotificationsService } from './notifications.service';
 
-export class PushSubscriptionDto {
+export class PushSubscriptionKeysDto {
   @IsString()
+  @MinLength(1)
+  @MaxLength(512)
+  p256dh!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(512)
+  auth!: string;
+}
+
+export class PushSubscriptionDto {
+  @IsUrl({ require_tld: false, protocols: ['https', 'http'] })
+  @MaxLength(2048)
   endpoint!: string;
 
-  @IsObject()
-  keys!: { p256dh: string; auth: string };
+  @ValidateNested()
+  @Type(() => PushSubscriptionKeysDto)
+  keys!: PushSubscriptionKeysDto;
 }
 
 @ApiTags('Notifications')

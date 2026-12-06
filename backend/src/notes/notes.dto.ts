@@ -65,3 +65,19 @@ export class UpdateNoteDto {
   @IsString({ each: true })
   tags?: string[];
 }
+
+export class ListNotesQueryDto {
+  @IsOptional()
+  @IsEnum(NoteType)
+  type?: NoteType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  tag?: string;
+}

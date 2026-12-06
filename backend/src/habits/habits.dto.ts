@@ -1,5 +1,6 @@
 import { HabitFrequency, HabitLogStatus } from '../shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -9,6 +10,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -33,6 +35,8 @@ export class CreateHabitDto {
   @IsOptional()
   @IsArray()
   @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
   daysOfWeek?: number[];
 
   @IsOptional()
@@ -68,6 +72,8 @@ export class UpdateHabitDto {
   @IsOptional()
   @IsArray()
   @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
   daysOfWeek?: number[];
 
   @IsOptional()
@@ -86,6 +92,17 @@ export class UpdateHabitDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+export class ListHabitsQueryDto {
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === true || value === 'true') return true;
+    if (value === false || value === 'false') return false;
+    return value;
+  })
+  @IsBoolean()
+  includeArchived?: boolean;
 }
 
 export class CheckInHabitDto {

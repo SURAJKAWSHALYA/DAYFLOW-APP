@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Patch, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import {
@@ -38,6 +39,7 @@ export class UsersController {
   }
 
   @Patch('me/password')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @ApiOperation({ summary: 'Change current password' })
   changePassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangePasswordDto) {
     return this.usersService.changePassword(user.userId, dto);
@@ -50,6 +52,7 @@ export class UsersController {
   }
 
   @Delete('me')
+  @Throttle({ default: { limit: 3, ttl: 60000 } })
   @ApiOperation({ summary: 'Permanently delete user account and all owned data' })
   deleteAccount(@CurrentUser() user: AuthenticatedUser) {
     return this.usersService.deleteAccount(user.userId);
