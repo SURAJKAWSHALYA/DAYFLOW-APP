@@ -5,13 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { RecurrenceFrequency, TaskStatus } from '../shared';
+import { DEFAULT_TIMEZONE, RecurrenceFrequency, TaskStatus } from '../shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   computeNextOccurrenceDate,
   isTaskOverdue,
   isValidTaskTransition,
 } from '../common/domain/task-logic.util';
+import { toLocalDateString } from '../common/domain/timezone.util';
 import {
   CompleteTaskDto,
   CreateTaskDto,
@@ -123,7 +124,7 @@ export class TasksService {
     return this.withDerivedFields(task);
   }
 
-  async create(userId: string, dto: CreateTaskDto) {
+  async create(userId: string, dto: CreateTaskDto, timezone: string = DEFAULT_TIMEZONE) {
     const created = await this.prisma.$transaction(async (tx) => {
       if (dto.categoryId) {
         const cat = await tx.category.findFirst({ where: { id: dto.categoryId, userId } });
@@ -167,7 +168,8 @@ export class TasksService {
           },
         });
         recurringRuleId = rule.id;
-        occurrenceDate = new Date(startsAt.toISOString().slice(0, 10));
+        const localStart = toLocalDateString(startsAt, timezone);
+        occurrenceDate = new Date(`${localStart}T00:00:00.000Z`);
       }
 
       const task = await tx.task.create({
@@ -230,42 +232,78 @@ export class TasksService {
     });
     if (!existing) throw new NotFoundException('Task not found');
 
+    if (dto.categoryId) {
+      const cat = await this.prisma.category.findFirst({ where: { id: dto.categoryId, userId } });
+      if (!cat) throw new BadRequestException('Invalid categoryId');
+    }
+    if (dto.projectId) {
+      const proj = await this.prisma.project.findFirst({ where: { id: dto.projectId, userId } });
+      if (!proj) throw new BadRequestException('Invalid projectId');
+    }
+    if (dto.goalId) {
+      const goal = await this.prisma.goal.findFirst({ where: { id: dto.goalId, userId } });
+      if (!goal) throw new BadRequestException('Invalid goalId');
+    }
+
     if (dto.status && dto.status !== existing.status) {
       if (!isValidTaskTransition(existing.status as TaskStatus, dto.status)) {
         throw new BadRequestException(
           `Invalid task status transition from ${existing.status} to ${dto.status}`,
         );
       }
-      if (dto.status === TaskStatus.COMPLETED) {
-        return this.complete(userId, taskId, {
-          actualMinutes: dto.actualMinutes ?? undefined,
-        });
+    }
+
+    const hasNonStatusUpdates =
+      dto.title !== undefined ||
+      dto.description !== undefined ||
+      dto.notes !== undefined ||
+      dto.priority !== undefined ||
+      dto.planningTier !== undefined ||
+      dto.categoryId !== undefined ||
+      dto.projectId !== undefined ||
+      dto.goalId !== undefined ||
+      dto.estimatedMinutes !== undefined ||
+      dto.dueAt !== undefined ||
+      (dto.actualMinutes !== undefined && dto.status !== TaskStatus.COMPLETED) ||
+      (dto.status !== undefined && dto.status !== TaskStatus.COMPLETED);
+
+    if (hasNonStatusUpdates) {
+      const updated = await this.prisma.task.update({
+        where: { id: taskId },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.description !== undefined ? { description: dto.description } : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+          ...(dto.status !== undefined && dto.status !== TaskStatus.COMPLETED
+            ? { status: dto.status }
+            : {}),
+          ...(dto.planningTier !== undefined ? { planningTier: dto.planningTier } : {}),
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
+          ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
+          ...(dto.goalId !== undefined ? { goalId: dto.goalId } : {}),
+          ...(dto.estimatedMinutes !== undefined ? { estimatedMinutes: dto.estimatedMinutes } : {}),
+          ...(dto.actualMinutes !== undefined ? { actualMinutes: dto.actualMinutes } : {}),
+          ...(dto.dueAt !== undefined ? { dueAt: dto.dueAt ? new Date(dto.dueAt) : null } : {}),
+          ...(dto.status && dto.status !== TaskStatus.COMPLETED && existing.completedAt
+            ? { completedAt: null }
+            : {}),
+        },
+        include: { category: true, subtasks: { where: { deletedAt: null } } },
+      });
+
+      if (dto.status !== TaskStatus.COMPLETED) {
+        return this.withDerivedFields(updated);
       }
     }
 
-    const updated = await this.prisma.task.update({
-      where: { id: taskId },
-      data: {
-        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
-        ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-        ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
-        ...(dto.planningTier !== undefined ? { planningTier: dto.planningTier } : {}),
-        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
-        ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
-        ...(dto.goalId !== undefined ? { goalId: dto.goalId } : {}),
-        ...(dto.estimatedMinutes !== undefined ? { estimatedMinutes: dto.estimatedMinutes } : {}),
-        ...(dto.actualMinutes !== undefined ? { actualMinutes: dto.actualMinutes } : {}),
-        ...(dto.dueAt !== undefined ? { dueAt: dto.dueAt ? new Date(dto.dueAt) : null } : {}),
-        ...(dto.status && dto.status !== TaskStatus.COMPLETED && existing.completedAt
-          ? { completedAt: null }
-          : {}),
-      },
-      include: { category: true, subtasks: { where: { deletedAt: null } } },
-    });
+    if (dto.status === TaskStatus.COMPLETED && existing.status !== TaskStatus.COMPLETED) {
+      return this.complete(userId, taskId, {
+        actualMinutes: dto.actualMinutes ?? undefined,
+      });
+    }
 
-    return this.withDerivedFields(updated);
+    return this.getById(userId, taskId);
   }
 
   async complete(userId: string, taskId: string, dto: CompleteTaskDto = {}) {
@@ -275,7 +313,9 @@ export class TasksService {
         include: {
           recurringRule: true,
           dependencies: {
-            include: { dependsOnTask: { select: { id: true, status: true, title: true } } },
+            include: {
+              dependsOnTask: { select: { id: true, status: true, title: true, deletedAt: true } },
+            },
           },
         },
       });
@@ -289,7 +329,7 @@ export class TasksService {
       }
 
       const incompleteDeps = task.dependencies.filter(
-        (d) => d.dependsOnTask.status !== TaskStatus.COMPLETED,
+        (d) => d.dependsOnTask.deletedAt === null && d.dependsOnTask.status !== TaskStatus.COMPLETED,
       );
       if (incompleteDeps.length > 0) {
         throw new BadRequestException({
@@ -402,10 +442,20 @@ export class TasksService {
     });
     if (!task) throw new NotFoundException('Task not found');
 
+    const targetStatus = dto.markDeferred === false ? TaskStatus.PENDING : TaskStatus.DEFERRED;
+    if (
+      targetStatus !== task.status &&
+      !isValidTaskTransition(task.status as TaskStatus, targetStatus)
+    ) {
+      throw new BadRequestException(
+        `Cannot postpone task from status ${task.status} to ${targetStatus}`,
+      );
+    }
+
     const updated = await this.prisma.task.update({
       where: { id: taskId },
       data: {
-        status: dto.markDeferred === false ? TaskStatus.PENDING : TaskStatus.DEFERRED,
+        status: targetStatus,
         ...(dto.newDueAt ? { dueAt: new Date(dto.newDueAt) } : {}),
       },
       include: { category: true },
@@ -419,10 +469,34 @@ export class TasksService {
     });
     if (!task) throw new NotFoundException('Task not found');
 
-    await this.prisma.task.update({
-      where: { id: taskId },
-      data: { deletedAt: new Date() },
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const subtasks = await tx.task.findMany({
+        where: { parentTaskId: taskId, userId, deletedAt: null },
+        select: { id: true },
+      });
+      const targetIds = [taskId, ...subtasks.map((s) => s.id)];
+
+      await tx.task.updateMany({
+        where: { id: { in: targetIds }, userId },
+        data: { deletedAt: now },
+      });
+
+      await tx.taskReminder.updateMany({
+        where: { taskId: { in: targetIds }, enabled: true, sentAt: null },
+        data: { enabled: false },
+      });
+
+      await tx.taskSchedule.updateMany({
+        where: {
+          taskId: { in: targetIds },
+          userId,
+          scheduleStatus: { in: ['PLANNED', 'CONFIRMED'] },
+        },
+        data: { scheduleStatus: 'CANCELLED' },
+      });
     });
+
     return { deleted: true };
   }
 }

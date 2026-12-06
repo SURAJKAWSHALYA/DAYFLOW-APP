@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { FocusSessionStatus as PrismaFocusStatus, FocusSessionType as PrismaFocusType } from '@prisma/client';
 import { FocusSessionType } from '../shared';
 import { getLocalDayBoundsUtc, toLocalDateString } from '../common/domain/timezone.util';
@@ -65,53 +70,70 @@ export class FocusService {
           : 25;
     const plannedMinutes = dto.plannedMinutes ?? defaultMins;
 
-    if (dto.taskId) {
-      const task = await this.prisma.task.findFirst({
-        where: { id: dto.taskId, userId, deletedAt: null },
+    return this.prisma.$transaction(async (tx) => {
+      const activeExisting = await tx.focusSession.findFirst({
+        where: { userId, status: PrismaFocusStatus.ACTIVE },
+        select: { id: true },
       });
-      if (!task) throw new NotFoundException('Task not found');
-    }
+      if (activeExisting) {
+        throw new ConflictException({
+          code: 'ACTIVE_FOCUS_SESSION_EXISTS',
+          message: 'An active focus session is already running',
+          activeSessionId: activeExisting.id,
+        });
+      }
 
-    if (dto.projectId) {
-      const project = await this.prisma.project.findFirst({
-        where: { id: dto.projectId, userId },
+      if (dto.taskId) {
+        const task = await tx.task.findFirst({
+          where: { id: dto.taskId, userId, deletedAt: null },
+        });
+        if (!task) throw new NotFoundException('Task not found');
+      }
+
+      if (dto.projectId) {
+        const project = await tx.project.findFirst({
+          where: { id: dto.projectId, userId },
+        });
+        if (!project) throw new NotFoundException('Project not found');
+      }
+
+      return tx.focusSession.create({
+        data: {
+          userId,
+          taskId: dto.taskId,
+          projectId: dto.projectId,
+          startedAt: new Date(),
+          plannedMinutes,
+          sessionType: type as never,
+          status: PrismaFocusStatus.ACTIVE,
+        },
+        include: {
+          task: { select: { id: true, title: true } },
+          project: { select: { id: true, name: true } },
+        },
       });
-      if (!project) throw new NotFoundException('Project not found');
-    }
-
-    return this.prisma.focusSession.create({
-      data: {
-        userId,
-        taskId: dto.taskId,
-        projectId: dto.projectId,
-        startedAt: new Date(),
-        plannedMinutes,
-        sessionType: type as never,
-        status: PrismaFocusStatus.ACTIVE,
-      },
-      include: {
-        task: { select: { id: true, title: true } },
-        project: { select: { id: true, name: true } },
-      },
     });
   }
 
   async completeSession(userId: string, id: string, dto: CompleteFocusSessionDto) {
-    const session = await this.prisma.focusSession.findFirst({
-      where: { id, userId },
-    });
-    if (!session) throw new NotFoundException('Focus session not found');
-
-    const endedAt = new Date();
-    const elapsedMins = Math.max(
-      1,
-      dto.durationMinutes ??
-        Math.round((endedAt.getTime() - session.startedAt.getTime()) / 60000),
-    );
-
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.focusSession.update({
-        where: { id },
+      const session = await tx.focusSession.findFirst({
+        where: { id, userId },
+      });
+      if (!session) throw new NotFoundException('Focus session not found');
+      if (session.status !== PrismaFocusStatus.ACTIVE) {
+        throw new ConflictException('Focus session is already finished');
+      }
+
+      const endedAt = new Date();
+      const elapsedMins = Math.max(
+        1,
+        dto.durationMinutes ??
+          Math.round((endedAt.getTime() - session.startedAt.getTime()) / 60000),
+      );
+
+      const claimed = await tx.focusSession.updateMany({
+        where: { id, userId, status: PrismaFocusStatus.ACTIVE },
         data: {
           endedAt,
           durationMinutes: elapsedMins,
@@ -120,6 +142,9 @@ export class FocusService {
           notes: dto.notes ?? session.notes,
         },
       });
+      if (claimed.count !== 1) {
+        throw new ConflictException('Focus session is already finished');
+      }
 
       if (session.taskId && session.sessionType !== PrismaFocusType.BREAK) {
         await tx.timeLog.create({
@@ -141,7 +166,7 @@ export class FocusService {
         });
       }
 
-      return updated;
+      return tx.focusSession.findUnique({ where: { id } });
     });
   }
 
@@ -150,6 +175,9 @@ export class FocusService {
       where: { id, userId },
     });
     if (!session) throw new NotFoundException('Focus session not found');
+    if (session.status !== PrismaFocusStatus.ACTIVE) {
+      throw new ConflictException('Focus session is already finished');
+    }
 
     const endedAt = new Date();
     const elapsedMins = Math.max(

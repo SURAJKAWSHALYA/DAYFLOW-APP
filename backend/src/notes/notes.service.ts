@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { NoteType } from '../shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateNoteDto, UpdateNoteDto } from './notes.dto';
@@ -32,6 +32,19 @@ export class NotesService {
   }
 
   async create(userId: string, dto: CreateNoteDto) {
+    if (dto.taskId) {
+      const task = await this.prisma.task.findFirst({
+        where: { id: dto.taskId, userId, deletedAt: null },
+      });
+      if (!task) throw new BadRequestException('Invalid taskId');
+    }
+    if (dto.projectId) {
+      const project = await this.prisma.project.findFirst({
+        where: { id: dto.projectId, userId },
+      });
+      if (!project) throw new BadRequestException('Invalid projectId');
+    }
+
     return this.prisma.note.create({
       data: {
         userId,

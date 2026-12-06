@@ -128,8 +128,7 @@ export class AuthService {
 
   async refresh(dto: RefreshTokenDto) {
     try {
-      const refreshSecret =
-        this.configService.get<string>('JWT_REFRESH_SECRET') || 'dev-refresh-secret-change-me';
+      const refreshSecret = this.getRequiredSecret('JWT_REFRESH_SECRET');
       const payload = await this.jwtService.verifyAsync<{ sub: string; email: string }>(
         dto.refreshToken,
         { secret: refreshSecret },
@@ -178,11 +177,13 @@ export class AuthService {
       data: { resetTokenHash, resetTokenExpiresAt: expiresAt },
     });
 
-    // In production, send via email provider; in non-production, return token for local testing
-    const isProd = this.configService.get<string>('NODE_ENV') === 'production';
+    // In production, send via email provider; only expose dev token when explicitly enabled in development
+    const allowDevResetToken =
+      this.configService.get<string>('NODE_ENV') === 'development' &&
+      this.configService.get<string>('ENABLE_DEV_RESET_TOKEN') === 'true';
     return {
       message: 'If an account exists, a reset token has been generated.',
-      ...(isProd ? {} : { devResetToken: rawToken }),
+      ...(allowDevResetToken ? { devResetToken: rawToken } : {}),
     };
   }
 
@@ -228,11 +229,17 @@ export class AuthService {
     return crypto.timingSafeEqual(actual, expected);
   }
 
+  private getRequiredSecret(key: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET'): string {
+    const value = this.configService.get<string>(key)?.trim();
+    if (!value) {
+      throw new Error(`Missing required configuration: ${key}`);
+    }
+    return value;
+  }
+
   private async issueTokens(userId: string, email: string) {
-    const accessSecret =
-      this.configService.get<string>('JWT_ACCESS_SECRET') || 'dev-access-secret-change-me';
-    const refreshSecret =
-      this.configService.get<string>('JWT_REFRESH_SECRET') || 'dev-refresh-secret-change-me';
+    const accessSecret = this.getRequiredSecret('JWT_ACCESS_SECRET');
+    const refreshSecret = this.getRequiredSecret('JWT_REFRESH_SECRET');
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(

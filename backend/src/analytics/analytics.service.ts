@@ -150,6 +150,60 @@ export class AnalyticsService {
 
   async getTrends(userId: string, timezone: string, days = 14) {
     const todayLocal = toLocalDateString(new Date(), timezone);
+    const startDate = addDaysToDateString(todayLocal, -(days - 1));
+    const { startUtc } = getLocalDayBoundsUtc(startDate, timezone);
+    const { endUtc } = getLocalDayBoundsUtc(todayLocal, timezone);
+
+    const [tasks, sessions] = await Promise.all([
+      this.prisma.task.findMany({
+        where: {
+          userId,
+          deletedAt: null,
+          OR: [
+            { dueAt: { gte: startUtc, lte: endUtc } },
+            { completedAt: { gte: startUtc, lte: endUtc } },
+          ],
+        },
+        select: {
+          id: true,
+          status: true,
+          estimatedMinutes: true,
+          actualMinutes: true,
+          dueAt: true,
+          completedAt: true,
+        },
+      }),
+      this.prisma.focusSession.findMany({
+        where: {
+          userId,
+          status: FocusSessionStatus.COMPLETED as never,
+          sessionType: { not: FocusSessionType.BREAK as never },
+          startedAt: { gte: startUtc, lte: endUtc },
+        },
+        select: { startedAt: true, durationMinutes: true },
+      }),
+    ]);
+
+    const tasksByDate = new Map<string, Map<string, (typeof tasks)[number]>>();
+    for (const task of tasks) {
+      if (task.dueAt && task.dueAt >= startUtc && task.dueAt <= endUtc) {
+        const d = toLocalDateString(task.dueAt, timezone);
+        if (!tasksByDate.has(d)) tasksByDate.set(d, new Map());
+        tasksByDate.get(d)!.set(task.id, task);
+      }
+      if (task.completedAt && task.completedAt >= startUtc && task.completedAt <= endUtc) {
+        const d = toLocalDateString(task.completedAt, timezone);
+        if (!tasksByDate.has(d)) tasksByDate.set(d, new Map());
+        tasksByDate.get(d)!.set(task.id, task);
+      }
+    }
+
+    const focusByDate = new Map<string, number>();
+    for (const s of sessions) {
+      const d = toLocalDateString(s.startedAt, timezone);
+      focusByDate.set(d, (focusByDate.get(d) ?? 0) + s.durationMinutes);
+    }
+
     const results: Array<{
       date: string;
       completedTasks: number;
@@ -160,32 +214,9 @@ export class AnalyticsService {
 
     for (let i = days - 1; i >= 0; i--) {
       const d = addDaysToDateString(todayLocal, -i);
-      const { startUtc, endUtc } = getLocalDayBoundsUtc(d, timezone);
-      const [tasks, sessions] = await Promise.all([
-        this.prisma.task.findMany({
-          where: {
-            userId,
-            deletedAt: null,
-            OR: [
-              { dueAt: { gte: startUtc, lte: endUtc } },
-              { completedAt: { gte: startUtc, lte: endUtc } },
-            ],
-          },
-          select: { status: true, estimatedMinutes: true, actualMinutes: true },
-        }),
-        this.prisma.focusSession.findMany({
-          where: {
-            userId,
-            status: FocusSessionStatus.COMPLETED as never,
-            sessionType: { not: FocusSessionType.BREAK as never },
-            startedAt: { gte: startUtc, lte: endUtc },
-          },
-          select: { durationMinutes: true },
-        }),
-      ]);
-
+      const dayTasks = Array.from(tasksByDate.get(d)?.values() ?? []);
       const m = computeCompletionMetrics(
-        tasks.map((t) => ({
+        dayTasks.map((t) => ({
           status: t.status as unknown as TaskStatus,
           estimatedMinutes: t.estimatedMinutes,
           actualMinutes: t.actualMinutes,
@@ -197,7 +228,7 @@ export class AnalyticsService {
         completedTasks: m.completedTasks,
         taskCompletionRate: m.taskCompletionRate,
         timeCompletionRate: m.timeCompletionRate,
-        focusMinutes: sessions.reduce((s, f) => s + f.durationMinutes, 0),
+        focusMinutes: focusByDate.get(d) ?? 0,
       });
     }
 

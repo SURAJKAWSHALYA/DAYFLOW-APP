@@ -3,6 +3,7 @@ import { ThemePreference } from '../shared';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -12,6 +13,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { IsIanaTimeZone } from '../common/validators/is-iana-timezone.validator';
 
 export class UpdateProfileDto {
   @ApiPropertyOptional()
@@ -25,6 +27,7 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsString()
   @MaxLength(64)
+  @IsIanaTimeZone()
   timezone?: string;
 
   @ApiPropertyOptional({ enum: ThemePreference })
@@ -34,17 +37,18 @@ export class UpdateProfileDto {
 
   @ApiPropertyOptional({ example: 'MONDAY' })
   @IsOptional()
-  @IsString()
+  @IsIn(['MONDAY', 'SUNDAY'])
   weekStartsOn?: string;
 
   @ApiPropertyOptional({ example: 'YYYY-MM-DD' })
   @IsOptional()
   @IsString()
+  @MaxLength(32)
   dateFormat?: string;
 
   @ApiPropertyOptional({ example: '24H' })
   @IsOptional()
-  @IsString()
+  @IsIn(['12H', '24H'])
   timeFormat?: string;
 
   @ApiPropertyOptional({ minimum: 15, maximum: 720 })

@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
@@ -6,12 +6,13 @@ import {
   PushDeliveryStatus as PrismaPushStatus,
 } from '@prisma/client';
 import * as webpush from 'web-push';
-import { NotificationType } from '../shared';
+import { DEFAULT_TIMEZONE, NotificationType } from '../shared';
 import {
   isWithinQuietHours,
   toLocalDateString,
   toLocalTimeString,
 } from '../common/domain/timezone.util';
+import { isValidIanaTimeZone } from '../common/validators/is-iana-timezone.validator';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -82,17 +83,29 @@ export class NotificationsService {
     userId: string,
     sub: { endpoint: string; keys: { p256dh: string; auth: string }; userAgent?: string },
   ) {
-    return this.prisma.pushSubscription.upsert({
+    const existing = await this.prisma.pushSubscription.findUnique({
       where: { endpoint: sub.endpoint },
-      create: {
+      select: { id: true, userId: true },
+    });
+    if (existing && existing.userId !== userId) {
+      throw new ForbiddenException('Push subscription endpoint belongs to another account');
+    }
+
+    if (existing) {
+      return this.prisma.pushSubscription.update({
+        where: { id: existing.id },
+        data: {
+          p256dh: sub.keys.p256dh,
+          auth: sub.keys.auth,
+          userAgent: sub.userAgent,
+        },
+      });
+    }
+
+    return this.prisma.pushSubscription.create({
+      data: {
         userId,
         endpoint: sub.endpoint,
-        p256dh: sub.keys.p256dh,
-        auth: sub.keys.auth,
-        userAgent: sub.userAgent,
-      },
-      update: {
-        userId,
         p256dh: sub.keys.p256dh,
         auth: sub.keys.auth,
         userAgent: sub.userAgent,
@@ -123,7 +136,8 @@ export class NotificationsService {
     const prefs = await this.prisma.notificationPreference.findUnique({
       where: { userId: params.userId },
     });
-    const localTime = toLocalTimeString(new Date(), params.timezone);
+    const safeTz = isValidIanaTimeZone(params.timezone) ? params.timezone : DEFAULT_TIMEZONE;
+    const localTime = toLocalTimeString(new Date(), safeTz);
     const inQuietHours = isWithinQuietHours(
       localTime,
       prefs?.quietHoursStart,
@@ -166,6 +180,12 @@ export class NotificationsService {
             );
             deliveredAny = true;
           } catch (err) {
+            const statusCode = (err as { statusCode?: number })?.statusCode;
+            if (statusCode === 404 || statusCode === 410) {
+              await this.prisma.pushSubscription
+                .delete({ where: { id: s.id } })
+                .catch(() => undefined);
+            }
             this.logger.warn(`Web Push failed for subscription ${s.id}: ${String(err)}`);
           }
         }
@@ -205,6 +225,8 @@ export class NotificationsService {
         enabled: true,
         sentAt: null,
         remindAt: { lte: now },
+        OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }],
+        task: { deletedAt: null },
       },
       include: {
         task: {
@@ -217,59 +239,75 @@ export class NotificationsService {
     });
 
     for (const rem of dueReminders) {
-      await this.createIdempotentNotification({
-        userId: rem.task.userId,
-        taskId: rem.taskId,
-        title: `Task Reminder: ${rem.task.title}`,
-        body: rem.task.dueAt
-          ? `Due at ${rem.task.dueAt.toISOString()}`
-          : 'Scheduled task reminder',
-        notificationType: NotificationType.TASK_REMINDER,
-        dedupeKey: `task_reminder:${rem.id}:${rem.remindAt.toISOString()}`,
-        scheduledAt: rem.remindAt,
-        timezone: rem.task.user.timezone,
-      });
+      try {
+        await this.createIdempotentNotification({
+          userId: rem.task.userId,
+          taskId: rem.taskId,
+          title: `Task Reminder: ${rem.task.title}`,
+          body: rem.task.dueAt
+            ? `Due at ${rem.task.dueAt.toISOString()}`
+            : 'Scheduled task reminder',
+          notificationType: NotificationType.TASK_REMINDER,
+          dedupeKey: `task_reminder:${rem.id}:${rem.remindAt.toISOString()}`,
+          scheduledAt: rem.remindAt,
+          timezone: rem.task.user.timezone,
+        });
 
-      await this.prisma.taskReminder.update({
-        where: { id: rem.id },
-        data: { sentAt: now },
-      });
+        await this.prisma.taskReminder.update({
+          where: { id: rem.id },
+          data: { sentAt: now },
+        });
+      } catch (err) {
+        this.logger.error(`Failed processing reminder ${rem.id}: ${String(err)}`);
+      }
     }
 
     // 2. Daily Planning 9:00 PM & Morning Summary triggers
     const users = await this.prisma.user.findMany({
+      where: {
+        notificationPreferences: {
+          is: {
+            OR: [{ dailyPlanningEnabled: true }, { morningSummaryEnabled: true }],
+          },
+        },
+      },
       include: { notificationPreferences: true },
     });
 
     for (const u of users) {
-      const prefs = u.notificationPreferences;
-      if (!prefs) continue;
+      try {
+        const prefs = u.notificationPreferences;
+        if (!prefs) continue;
 
-      const localDate = toLocalDateString(now, u.timezone);
-      const localTime = toLocalTimeString(now, u.timezone);
+        const safeTz = isValidIanaTimeZone(u.timezone) ? u.timezone : DEFAULT_TIMEZONE;
+        const localDate = toLocalDateString(now, safeTz);
+        const localTime = toLocalTimeString(now, safeTz);
 
-      if (prefs.dailyPlanningEnabled && localTime === prefs.planningTime) {
-        await this.createIdempotentNotification({
-          userId: u.id,
-          title: '9:00 PM Daily Planning',
-          body: 'Time to review today and plan tomorrow realistically.',
-          notificationType: NotificationType.DAILY_PLANNING,
-          dedupeKey: `daily_plan:${u.id}:${localDate}`,
-          scheduledAt: now,
-          timezone: u.timezone,
-        });
-      }
+        if (prefs.dailyPlanningEnabled && localTime === prefs.planningTime) {
+          await this.createIdempotentNotification({
+            userId: u.id,
+            title: '9:00 PM Daily Planning',
+            body: 'Time to review today and plan tomorrow realistically.',
+            notificationType: NotificationType.DAILY_PLANNING,
+            dedupeKey: `daily_plan:${u.id}:${localDate}`,
+            scheduledAt: now,
+            timezone: safeTz,
+          });
+        }
 
-      if (prefs.morningSummaryEnabled && localTime === prefs.morningSummaryTime) {
-        await this.createIdempotentNotification({
-          userId: u.id,
-          title: 'Good Morning — Today’s Plan',
-          body: 'Review your scheduled priorities and focus target for today.',
-          notificationType: NotificationType.MORNING_SUMMARY,
-          dedupeKey: `morning_summary:${u.id}:${localDate}`,
-          scheduledAt: now,
-          timezone: u.timezone,
-        });
+        if (prefs.morningSummaryEnabled && localTime === prefs.morningSummaryTime) {
+          await this.createIdempotentNotification({
+            userId: u.id,
+            title: 'Good Morning — Today’s Plan',
+            body: 'Review your scheduled priorities and focus target for today.',
+            notificationType: NotificationType.MORNING_SUMMARY,
+            dedupeKey: `morning_summary:${u.id}:${localDate}`,
+            scheduledAt: now,
+            timezone: safeTz,
+          });
+        }
+      } catch (err) {
+        this.logger.error(`Failed processing scheduled notifications for user ${u.id}: ${String(err)}`);
       }
     }
   }

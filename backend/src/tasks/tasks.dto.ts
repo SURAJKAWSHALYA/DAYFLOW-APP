@@ -5,7 +5,7 @@ import {
   TaskPriority,
   TaskStatus,
 } from '../shared';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -202,6 +202,12 @@ export class PostponeTaskDto {
   markDeferred?: boolean;
 }
 
+function parseBooleanQuery(value: unknown): unknown {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return value;
+}
+
 export class ListTasksQueryDto {
   @IsOptional()
   @IsEnum(TaskStatus)
@@ -228,13 +234,13 @@ export class ListTasksQueryDto {
   search?: string;
 
   @IsOptional()
+  @Transform(({ value }) => parseBooleanQuery(value))
   @IsBoolean()
-  @Type(() => Boolean)
   overdueOnly?: boolean;
 
   @IsOptional()
+  @Transform(({ value }) => parseBooleanQuery(value))
   @IsBoolean()
-  @Type(() => Boolean)
   includeSubtasks?: boolean;
 
   @IsOptional()

@@ -8,7 +8,7 @@ import { NotificationsService } from './notifications/notifications.service';
 describe('DAYFLOW Service Business Rules & Isolation', () => {
   describe('TasksService', () => {
     it('throws ConflictException when completing an already completed task', async () => {
-      const mockPrisma = {
+      const mockPrisma: Record<string, unknown> = {
         task: {
           findFirst: jest.fn().mockResolvedValue({
             id: 't1',
@@ -19,12 +19,15 @@ describe('DAYFLOW Service Business Rules & Isolation', () => {
           }),
         },
       };
+      mockPrisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn(mockPrisma),
+      );
       const service = new TasksService(mockPrisma as never);
       await expect(service.complete('u1', 't1', {})).rejects.toThrow(ConflictException);
     });
 
     it('throws BadRequestException when completing a task blocked by dependency', async () => {
-      const mockPrisma = {
+      const mockPrisma: Record<string, unknown> = {
         task: {
           findFirst: jest.fn().mockResolvedValue({
             id: 't2',
@@ -33,12 +36,20 @@ describe('DAYFLOW Service Business Rules & Isolation', () => {
             recurringRule: null,
             dependencies: [
               {
-                dependsOnTask: { id: 't1', title: 'Prerequisite', status: TaskStatus.PENDING },
+                dependsOnTask: {
+                  id: 't1',
+                  title: 'Prerequisite',
+                  status: TaskStatus.PENDING,
+                  deletedAt: null,
+                },
               },
             ],
           }),
         },
       };
+      mockPrisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn(mockPrisma),
+      );
       const service = new TasksService(mockPrisma as never);
       await expect(service.complete('u1', 't2', {})).rejects.toThrow(BadRequestException);
     });
@@ -58,7 +69,7 @@ describe('DAYFLOW Service Business Rules & Isolation', () => {
 
   describe('SchedulesService', () => {
     it('throws ConflictException when two scheduled blocks overlap and allowOverlap is false', async () => {
-      const mockPrisma = {
+      const mockPrisma: Record<string, unknown> = {
         task: {
           findFirst: jest.fn().mockResolvedValue({ id: 't2', userId: 'u1', status: TaskStatus.PENDING }),
         },
@@ -74,6 +85,9 @@ describe('DAYFLOW Service Business Rules & Isolation', () => {
           ]),
         },
       };
+      mockPrisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn(mockPrisma),
+      );
       const service = new SchedulesService(mockPrisma as never);
       await expect(
         service.create('u1', {

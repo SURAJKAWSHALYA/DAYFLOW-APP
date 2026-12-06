@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { TaskStatus as PrismaTaskStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateMilestoneDto } from '../goals/goals.dto';
@@ -53,7 +53,7 @@ export class ProjectsService {
             subtasks: { where: { deletedAt: null } },
           },
         },
-        linkedNotes: { orderBy: { updatedAt: 'desc' } },
+        linkedNotes: { where: { userId }, orderBy: { updatedAt: 'desc' } },
       },
     });
     if (!project) throw new NotFoundException('Project not found');
@@ -83,6 +83,11 @@ export class ProjectsService {
   }
 
   async create(userId: string, dto: CreateProjectDto) {
+    if (dto.goalId) {
+      const goal = await this.prisma.goal.findFirst({ where: { id: dto.goalId, userId } });
+      if (!goal) throw new BadRequestException('Invalid goalId');
+    }
+
     return this.prisma.project.create({
       data: {
         userId,
@@ -100,6 +105,11 @@ export class ProjectsService {
   async update(userId: string, id: string, dto: UpdateProjectDto) {
     const project = await this.prisma.project.findFirst({ where: { id, userId } });
     if (!project) throw new NotFoundException('Project not found');
+
+    if (dto.goalId) {
+      const goal = await this.prisma.goal.findFirst({ where: { id: dto.goalId, userId } });
+      if (!goal) throw new BadRequestException('Invalid goalId');
+    }
 
     return this.prisma.project.update({
       where: { id },

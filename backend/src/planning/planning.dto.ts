@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   Min,
   ValidateNested,
@@ -56,7 +57,7 @@ export class SuggestCandidateDto {
 
 export class SuggestScheduleDto {
   @ApiProperty({ example: '2026-12-06' })
-  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   targetDate!: string;
 
   @IsArray()
@@ -86,11 +87,11 @@ export class ConfirmScheduleBlockDto {
 
 export class ConfirmPlanDto {
   @ApiProperty({ example: '2026-12-05' })
-  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   reviewDate!: string;
 
   @ApiProperty({ example: '2026-12-06' })
-  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
   targetDate!: string;
 
   @IsOptional()

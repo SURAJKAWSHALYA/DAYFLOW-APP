@@ -16,10 +16,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     configService: ConfigService,
     private readonly prisma: PrismaService,
   ) {
+    const accessSecret = configService.get<string>('JWT_ACCESS_SECRET')?.trim();
+    if (!accessSecret) {
+      throw new Error('Missing required configuration: JWT_ACCESS_SECRET');
+    }
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('JWT_ACCESS_SECRET') || 'dev-access-secret-change-me',
+      secretOrKey: accessSecret,
     });
   }
 

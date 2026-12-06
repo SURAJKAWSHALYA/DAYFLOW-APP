@@ -19,6 +19,8 @@ export default function SettingsPage() {
   const [quietHoursStart, setQuietHoursStart] = useState('');
   const [quietHoursEnd, setQuietHoursEnd] = useState('');
   const [saved, setSaved] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [pushStatus, setPushStatus] = useState('');
 
   useEffect(() => {
@@ -33,66 +35,132 @@ export default function SettingsPage() {
     setQuietHoursEnd(user.notificationPreferences?.quietHoursEnd ?? '');
   }, [user]);
 
+  const isValidTimeZone = (tz: string) => {
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const urlBase64ToUint8Array = (base64String: string) => {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    return Uint8Array.from(rawData, (char) => char.charCodeAt(0));
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaved('');
-    await apiFetch('/users/me', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        displayName,
-        timezone,
-        theme,
-        dailyFocusTarget: Number(dailyFocusTarget),
-        planningTime,
-        dailyPlanningEnabled,
-        morningSummaryEnabled,
-        quietHoursStart: quietHoursStart || null,
-        quietHoursEnd: quietHoursEnd || null,
-      }),
-    });
-    await refreshUser();
-    setSaved('Settings saved successfully.');
+    setError('');
+
+    const trimmedName = displayName.trim();
+    const trimmedTz = timezone.trim();
+    if (!trimmedName) {
+      setError('Display name is required.');
+      return;
+    }
+    if (!trimmedTz || !isValidTimeZone(trimmedTz)) {
+      setError('Please enter a valid IANA timezone (e.g. Asia/Colombo, UTC).');
+      return;
+    }
+    const focusTarget = Number(dailyFocusTarget);
+    if (!Number.isInteger(focusTarget) || focusTarget < 15 || focusTarget > 720) {
+      setError('Daily focus target must be an integer between 15 and 720 minutes.');
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(planningTime)) {
+      setError('Planning time must be in HH:mm format.');
+      return;
+    }
+    if ((quietHoursStart && !quietHoursEnd) || (!quietHoursStart && quietHoursEnd)) {
+      setError('Provide both Quiet Start and Quiet End, or leave both blank.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await Promise.all([
+        apiFetch('/users/me', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            displayName: trimmedName,
+            timezone: trimmedTz,
+            theme,
+            dailyFocusTarget: focusTarget,
+          }),
+        }),
+        apiFetch('/users/me/notifications', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            planningTime,
+            dailyPlanningEnabled,
+            morningSummaryEnabled,
+            quietHoursStart: quietHoursStart || null,
+            quietHoursEnd: quietHoursEnd || null,
+          }),
+        }),
+      ]);
+      await refreshUser();
+      setSaved('Settings saved successfully.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleExport = async () => {
-    const data = await apiFetch<Record<string, unknown>>('/users/me/export');
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `dayflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setError('');
+    try {
+      const data = await apiFetch<Record<string, unknown>>('/users/me/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `dayflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to export personal data.');
+    }
   };
 
   const handleEnablePush = async () => {
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-      setPushStatus('Browser does not support Web Push notifications.');
-      return;
+    setPushStatus('');
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+        setPushStatus('Browser does not support Web Push notifications.');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setPushStatus('Notification permission denied by browser.');
+        return;
+      }
+      const vapid = await apiFetch<{ configured: boolean; publicKey: string | null }>(
+        '/notifications/vapid-public-key',
+      );
+      if (!vapid.configured || !vapid.publicKey) {
+        setPushStatus('Browser permission granted. In-app notifications active (VAPID keys not configured on server).');
+        return;
+      }
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapid.publicKey),
+      });
+      const json = sub.toJSON();
+      await apiFetch('/notifications/push-subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
+      });
+      setPushStatus('Web Push notifications enabled!');
+    } catch (err) {
+      setPushStatus(err instanceof Error ? err.message : 'Failed to enable Web Push notifications.');
     }
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') {
-      setPushStatus('Notification permission denied by browser.');
-      return;
-    }
-    const vapid = await apiFetch<{ configured: boolean; publicKey: string | null }>(
-      '/notifications/vapid-public-key',
-    );
-    if (!vapid.configured || !vapid.publicKey) {
-      setPushStatus('Browser permission granted. In-app notifications active (VAPID keys not configured on server).');
-      return;
-    }
-    const reg = await navigator.serviceWorker.register('/sw.js');
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: vapid.publicKey,
-    });
-    const json = sub.toJSON();
-    await apiFetch('/notifications/push-subscribe', {
-      method: 'POST',
-      body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys }),
-    });
-    setPushStatus('Web Push notifications enabled!');
   };
 
   return (
@@ -105,8 +173,20 @@ export default function SettingsPage() {
           </p>
         </div>
 
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-df-error/40 bg-df-error/10 p-3 text-sm text-df-error"
+          >
+            {error}
+          </div>
+        )}
         {saved && (
-          <div className="rounded-xl border border-df-primary/40 bg-df-primary/10 p-3 text-sm text-df-primary">
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-df-primary/40 bg-df-primary/10 p-3 text-sm text-df-primary"
+          >
             {saved}
           </div>
         )}
@@ -229,10 +309,11 @@ export default function SettingsPage() {
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 rounded-lg bg-df-primary px-5 py-2 text-sm font-semibold text-white"
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-lg bg-df-primary px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              <span>Save Settings</span>
+              <span>{saving ? 'Saving...' : 'Save Settings'}</span>
             </button>
           </div>
         </form>

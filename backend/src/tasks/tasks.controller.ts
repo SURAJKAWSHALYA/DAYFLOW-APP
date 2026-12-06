@@ -40,7 +40,7 @@ export class TasksController {
   @Post()
   @ApiOperation({ summary: 'Create a task (with optional recurring rule, reminder, dependencies)' })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateTaskDto) {
-    return this.tasksService.create(user.userId, dto);
+    return this.tasksService.create(user.userId, dto, user.timezone);
   }
 
   @Get(':id')

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIanaTimeZone } from '../common/validators/is-iana-timezone.validator';
 
 export class RegisterDto {
   @ApiProperty({ example: 'user@dayflow.app' })
@@ -22,6 +23,7 @@ export class RegisterDto {
   @IsOptional()
   @IsString()
   @MaxLength(64)
+  @IsIanaTimeZone()
   timezone?: string;
 }
 

@@ -1,15 +1,21 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import {
+  Prisma,
   ScheduleStatus as PrismaScheduleStatus,
   TaskStatus as PrismaTaskStatus,
 } from '@prisma/client';
 import { PlanningTier, TaskPriority, TaskStatus } from '../shared';
 import { computeCompletionMetrics } from '../common/domain/analytics-logic.util';
-import { generateRealisticSchedule } from '../common/domain/scheduling-logic.util';
+import {
+  findConflictingBlocks,
+  generateRealisticSchedule,
+} from '../common/domain/scheduling-logic.util';
+import { isValidTaskTransition } from '../common/domain/task-logic.util';
 import {
   addDaysToDateString,
   getLocalDayBoundsUtc,
@@ -134,31 +140,91 @@ export class PlanningService {
         if (!task) throw new NotFoundException(`Task ${item.taskId} not found`);
 
         if (item.action === UnfinishedTaskAction.CARRY_TO_TOMORROW) {
+          if (
+            task.status !== PrismaTaskStatus.PENDING &&
+            !isValidTaskTransition(task.status as unknown as TaskStatus, TaskStatus.PENDING)
+          ) {
+            throw new BadRequestException(
+              `Cannot carry task ${task.id} from status ${task.status}`,
+            );
+          }
           await tx.task.update({
             where: { id: task.id },
             data: { dueAt: tomorrowEndUtc, status: PrismaTaskStatus.PENDING },
+          });
+          await tx.taskSchedule.updateMany({
+            where: {
+              taskId: task.id,
+              userId,
+              scheduleStatus: { in: [PrismaScheduleStatus.PLANNED, PrismaScheduleStatus.CONFIRMED] },
+            },
+            data: { scheduleStatus: PrismaScheduleStatus.CANCELLED },
           });
         } else if (item.action === UnfinishedTaskAction.RESCHEDULE_DATE) {
           if (!item.newDueAt) {
             throw new BadRequestException('newDueAt is required for RESCHEDULE_DATE');
           }
+          if (
+            task.status !== PrismaTaskStatus.DEFERRED &&
+            !isValidTaskTransition(task.status as unknown as TaskStatus, TaskStatus.DEFERRED)
+          ) {
+            throw new BadRequestException(
+              `Cannot reschedule task ${task.id} from status ${task.status}`,
+            );
+          }
           await tx.task.update({
             where: { id: task.id },
             data: { dueAt: new Date(item.newDueAt), status: PrismaTaskStatus.DEFERRED },
           });
+          await tx.taskSchedule.updateMany({
+            where: {
+              taskId: task.id,
+              userId,
+              scheduleStatus: { in: [PrismaScheduleStatus.PLANNED, PrismaScheduleStatus.CONFIRMED] },
+            },
+            data: { scheduleStatus: PrismaScheduleStatus.CANCELLED },
+          });
         } else if (item.action === UnfinishedTaskAction.MOVE_TO_BACKLOG) {
+          if (
+            task.status !== PrismaTaskStatus.PENDING &&
+            !isValidTaskTransition(task.status as unknown as TaskStatus, TaskStatus.PENDING)
+          ) {
+            throw new BadRequestException(
+              `Cannot move task ${task.id} from status ${task.status}`,
+            );
+          }
           await tx.task.update({
             where: { id: task.id },
             data: { status: PrismaTaskStatus.PENDING },
           });
           await tx.taskSchedule.updateMany({
-            where: { taskId: task.id, scheduleStatus: PrismaScheduleStatus.PLANNED },
+            where: {
+              taskId: task.id,
+              userId,
+              scheduleStatus: { in: [PrismaScheduleStatus.PLANNED, PrismaScheduleStatus.CONFIRMED] },
+            },
             data: { scheduleStatus: PrismaScheduleStatus.CANCELLED },
           });
         } else if (item.action === UnfinishedTaskAction.CANCEL) {
+          if (
+            task.status !== PrismaTaskStatus.CANCELLED &&
+            !isValidTaskTransition(task.status as unknown as TaskStatus, TaskStatus.CANCELLED)
+          ) {
+            throw new BadRequestException(
+              `Cannot cancel task ${task.id} from status ${task.status}`,
+            );
+          }
           await tx.task.update({
             where: { id: task.id },
             data: { status: PrismaTaskStatus.CANCELLED },
+          });
+          await tx.taskSchedule.updateMany({
+            where: {
+              taskId: task.id,
+              userId,
+              scheduleStatus: { in: [PrismaScheduleStatus.PLANNED, PrismaScheduleStatus.CONFIRMED] },
+            },
+            data: { scheduleStatus: PrismaScheduleStatus.CANCELLED },
           });
         } else if (item.action === UnfinishedTaskAction.SPLIT) {
           if (!item.subtaskTitles || item.subtaskTitles.length === 0) {
@@ -233,80 +299,141 @@ export class PlanningService {
   async confirmPlan(userId: string, timezone: string, dto: ConfirmPlanDto) {
     const overview = await this.getTodayOverview(userId, timezone);
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      for (const block of dto.blocks) {
-        const task = await tx.task.findFirst({
-          where: { id: block.taskId, userId, deletedAt: null },
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        const parsedBlocks = dto.blocks.map((block) => {
+          const startAt = new Date(block.startAt);
+          const endAt = new Date(block.endAt);
+          if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
+            throw new BadRequestException('Schedule endAt must be after startAt');
+          }
+          return { ...block, startAt, endAt };
         });
-        if (!task) throw new NotFoundException(`Task ${block.taskId} not found`);
 
-        const startAt = new Date(block.startAt);
-        const endAt = new Date(block.endAt);
-        if (endAt <= startAt) {
-          throw new BadRequestException('Schedule endAt must be after startAt');
+        // Validate no internal overlaps among submitted blocks
+        for (let i = 0; i < parsedBlocks.length; i++) {
+          for (let j = i + 1; j < parsedBlocks.length; j++) {
+            if (
+              parsedBlocks[i].startAt < parsedBlocks[j].endAt &&
+              parsedBlocks[i].endAt > parsedBlocks[j].startAt
+            ) {
+              throw new ConflictException({
+                code: 'SCHEDULE_CONFLICT',
+                message: 'Confirmed plan contains overlapping time blocks',
+              });
+            }
+          }
         }
 
-        await tx.taskSchedule.create({
-          data: {
-            userId,
-            taskId: task.id,
-            startAt,
-            endAt,
-            scheduleStatus: PrismaScheduleStatus.CONFIRMED,
-          },
-        });
+        if (parsedBlocks.length > 0) {
+          const minStart = new Date(Math.min(...parsedBlocks.map((b) => b.startAt.getTime())));
+          const maxEnd = new Date(Math.max(...parsedBlocks.map((b) => b.endAt.getTime())));
+          const existingBlocks = await tx.taskSchedule.findMany({
+            where: {
+              userId,
+              scheduleStatus: { not: PrismaScheduleStatus.CANCELLED },
+              startAt: { lt: maxEnd },
+              endAt: { gt: minStart },
+            },
+            include: { task: { select: { id: true, title: true } } },
+          });
 
-        await tx.task.update({
-          where: { id: task.id },
-          data: {
-            status: PrismaTaskStatus.SCHEDULED,
-            ...(block.planningTier && { planningTier: block.planningTier as never }),
-          },
-        });
+          for (const block of parsedBlocks) {
+            const conflicts = findConflictingBlocks(block.startAt, block.endAt, existingBlocks);
+            if (conflicts.length > 0) {
+              throw new ConflictException({
+                code: 'SCHEDULE_CONFLICT',
+                message: `Time block overlaps with existing scheduled task: ${conflicts[0].task.title}`,
+                conflicts: conflicts.map((c) => ({
+                  scheduleId: c.id,
+                  taskId: c.taskId,
+                  taskTitle: c.task.title,
+                  startAt: c.startAt,
+                  endAt: c.endAt,
+                })),
+              });
+            }
+          }
+        }
 
-        if (block.remindAt) {
-          await tx.taskReminder.create({
+        for (const block of parsedBlocks) {
+          const task = await tx.task.findFirst({
+            where: { id: block.taskId, userId, deletedAt: null },
+          });
+          if (!task) throw new NotFoundException(`Task ${block.taskId} not found`);
+
+          if (
+            task.status !== PrismaTaskStatus.SCHEDULED &&
+            !isValidTaskTransition(task.status as unknown as TaskStatus, TaskStatus.SCHEDULED)
+          ) {
+            throw new BadRequestException(
+              `Task ${task.id} cannot be scheduled from status ${task.status}`,
+            );
+          }
+
+          await tx.taskSchedule.create({
             data: {
+              userId,
               taskId: task.id,
-              remindAt: new Date(block.remindAt),
-              channel: 'BOTH',
-              enabled: true,
+              startAt: block.startAt,
+              endAt: block.endAt,
+              scheduleStatus: PrismaScheduleStatus.CONFIRMED,
             },
           });
+
+          await tx.task.update({
+            where: { id: task.id },
+            data: {
+              status: PrismaTaskStatus.SCHEDULED,
+              ...(block.planningTier && { planningTier: block.planningTier as never }),
+            },
+          });
+
+          if (block.remindAt) {
+            await tx.taskReminder.create({
+              data: {
+                taskId: task.id,
+                remindAt: new Date(block.remindAt),
+                channel: 'BOTH',
+                enabled: true,
+              },
+            });
+          }
         }
-      }
 
-      const reviewDateObj = new Date(dto.reviewDate);
-      const review = await tx.dailyReview.upsert({
-        where: {
-          userId_reviewDate: { userId, reviewDate: reviewDateObj },
-        },
-        create: {
-          userId,
-          reviewDate: reviewDateObj,
-          reflection: dto.reflection,
-          achievements: dto.achievements,
-          challenges: dto.challenges,
-          energyLevel: dto.energyLevel,
-          plannedMinutes: overview.metrics.totalEligiblePlannedMinutes,
-          actualMinutes: overview.metrics.actualFocusMinutes,
-          completionRate: overview.metrics.taskCompletionRate,
-          tomorrowPlanned: true,
-        },
-        update: {
-          reflection: dto.reflection,
-          achievements: dto.achievements,
-          challenges: dto.challenges,
-          energyLevel: dto.energyLevel,
-          plannedMinutes: overview.metrics.totalEligiblePlannedMinutes,
-          actualMinutes: overview.metrics.actualFocusMinutes,
-          completionRate: overview.metrics.taskCompletionRate,
-          tomorrowPlanned: true,
-        },
-      });
+        const reviewDateObj = new Date(dto.reviewDate);
+        const review = await tx.dailyReview.upsert({
+          where: {
+            userId_reviewDate: { userId, reviewDate: reviewDateObj },
+          },
+          create: {
+            userId,
+            reviewDate: reviewDateObj,
+            reflection: dto.reflection,
+            achievements: dto.achievements,
+            challenges: dto.challenges,
+            energyLevel: dto.energyLevel,
+            plannedMinutes: overview.metrics.totalEligiblePlannedMinutes,
+            actualMinutes: overview.metrics.actualFocusMinutes,
+            completionRate: overview.metrics.taskCompletionRate,
+            tomorrowPlanned: true,
+          },
+          update: {
+            reflection: dto.reflection,
+            achievements: dto.achievements,
+            challenges: dto.challenges,
+            energyLevel: dto.energyLevel,
+            plannedMinutes: overview.metrics.totalEligiblePlannedMinutes,
+            actualMinutes: overview.metrics.actualFocusMinutes,
+            completionRate: overview.metrics.taskCompletionRate,
+            tomorrowPlanned: true,
+          },
+        });
 
-      return review;
-    });
+        return review;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
 
     return {
       review: result,
