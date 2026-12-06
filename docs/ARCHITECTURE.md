@@ -55,22 +55,24 @@ DAYFLOW uses a **modular three-tier client–API–database architecture**:
 | `notes` | Quick, journal, academic, and project notes with tag/text search | `GET/POST /notes`, `PATCH/DELETE /notes/:id` |
 | `notifications` | Idempotent `dedupeKey` notifications, minute-by-minute `@Cron`, Web Push (VAPID) | `GET /notifications`, `GET /notifications/vapid-public-key`, `POST /notifications/push-subscribe`, `PATCH /notifications/:id/{read,dismiss}` |
 
-### Pure Domain Layer (`backend/src/common/domain/`)
-Framework-agnostic, unit-tested business logic:
-- `timezone.util.ts`: IANA timezone formatting (`toLocalDateString`, `toLocalTimeString`), UTC day bounds (`getLocalDayBoundsUtc`), `localDateTimeToUtc`, `isWithinQuietHours`.
-- `task-logic.util.ts`: `isValidTaskTransition`, `isTaskOverdue`, `computeNextOccurrenceDate` (including `MONTHLY` month-end clamping).
+### Pure Domain Layer (`backend/src/common/domain/` & Filters/Interceptors)
+Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
+- `timezone.util.ts`: IANA timezone formatting (`toLocalDateString`, `toLocalTimeString`), DST-safe 2-pass `localDateTimeToUtc` & `getLocalDayBoundsUtc` (handles 23h/25h DST days), `isWithinQuietHours`, `isWithinScheduleWindow`.
+- `task-logic.util.ts`: `isValidTaskTransition`, `isTaskOverdue`, `computeNextOccurrenceDate` (including `MONTHLY` month-end clamping; `TasksService.complete` preserves local time-of-day across DST).
 - `scheduling-logic.util.ts`: `doIntervalsOverlap`, `findConflictingBlocks`, `generateRealisticSchedule` (85% capacity cap, 10-min break buffers).
 - `analytics-logic.util.ts`: `computeCompletionMetrics`, `computeHabitStreaks`, `computeWeeklyProductivityScore`.
+- `common/filters/all-exceptions.filter.ts` & `common/interceptors/logging.interceptor.ts`: Sanitized error mapping (`P2002`/`P2025`/`P2003`) and structured HTTP request logging.
 
 ---
 
 ## 3. Frontend Architecture (`frontend/src/`)
 
 - **App Router Pages (`src/app/`):** `/`, `/login`, `/dashboard`, `/tasks`, `/calendar`, `/planner`, `/focus`, `/habits`, `/goals`, `/projects`, `/analytics`, `/notes`, `/settings`.
-- **State & Networking (`src/lib/`):**
+- **State, Date & Networking (`src/lib/`):**
   - `api.ts`: Centralized `apiFetch` with Bearer token injection and single-flight `refreshPromise` deduplication on HTTP `401`.
-  - `auth-context.tsx`: `AuthProvider` with `localStorage` user profile hydration (`dayflow_user`) and background `/users/me` revalidation.
-  - `theme-context.tsx`: `ThemeProvider` supporting `DARK`, `LIGHT`, and `SYSTEM` CSS variable palettes (`globals.css`).
+  - `auth-context.tsx`: `AuthProvider` with `localStorage` user profile hydration (`dayflow_user`), offline/5xx resilience, and browser-detected default timezone.
+  - `theme-context.tsx`: `ThemeProvider` supporting `DARK`, `LIGHT`, and `SYSTEM` CSS variable palettes (`globals.css`), persisted to `PATCH /users/me`.
+  - `date-utils.ts`: Browser IANA timezone detection (`detectBrowserTimeZone`), pure `YYYY-MM-DD` calendar math, 2-pass DST-safe `localDateTimeToUtcIso`, and `12H`/`24H` + `weekStartsOn` formatting.
 - **Layout (`src/components/AppShell.tsx`):** Responsive desktop sidebar + mobile drawer + mobile bottom navigation + Quick Add modal.
 
 ---

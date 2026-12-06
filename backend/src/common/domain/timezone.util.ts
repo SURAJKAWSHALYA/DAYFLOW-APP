@@ -28,33 +28,41 @@ export function toLocalTimeString(date: Date, timezone: string = DEFAULT_TIMEZON
 
 /**
  * Returns the UTC start and end instants for a given YYYY-MM-DD local date in the specified timezone.
- * Uses offset probing to remain accurate across all IANA timezones.
+ * Computes the next local day's midnight to remain accurate across DST transitions (23h / 25h days).
  */
 export function getLocalDayBoundsUtc(
   localDateStr: string,
   timezone: string = DEFAULT_TIMEZONE,
 ): { startUtc: Date; endUtc: Date } {
-  const [year, month, day] = localDateStr.split('-').map(Number);
-  const midnightGuessUtc = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
-  const offsetMs = getTimezoneOffsetMs(midnightGuessUtc, timezone);
-  const startUtc = new Date(midnightGuessUtc.getTime() - offsetMs);
-  const endUtc = new Date(startUtc.getTime() + 24 * 60 * 60 * 1000 - 1);
+  const startUtc = localDateTimeToUtc(localDateStr, '00:00', timezone);
+  const nextDayStr = addDaysToDateString(localDateStr, 1);
+  const nextMidnightUtc = localDateTimeToUtc(nextDayStr, '00:00', timezone);
+  const endUtc = new Date(nextMidnightUtc.getTime() - 1);
   return { startUtc, endUtc };
 }
 
 /**
- * Converts a local YYYY-MM-DD and HH:mm into a UTC Date.
+ * Converts a local YYYY-MM-DD and HH:mm into a UTC Date using 2-pass offset convergence
+ * so conversions remain accurate across DST boundaries.
  */
 export function localDateTimeToUtc(
   localDateStr: string,
   localTimeStr: string,
   timezone: string = DEFAULT_TIMEZONE,
 ): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(localDateStr)) {
+    throw new Error(`Invalid localDateStr: ${localDateStr}`);
+  }
+  if (!/^\d{2}:\d{2}$/.test(localTimeStr)) {
+    throw new Error(`Invalid localTimeStr: ${localTimeStr}`);
+  }
   const [year, month, day] = localDateStr.split('-').map(Number);
   const [hour, minute] = localTimeStr.split(':').map(Number);
   const guessUtc = new Date(Date.UTC(year, month - 1, day, hour, minute, 0, 0));
-  const offsetMs = getTimezoneOffsetMs(guessUtc, timezone);
-  return new Date(guessUtc.getTime() - offsetMs);
+  const firstOffset = getTimezoneOffsetMs(guessUtc, timezone);
+  const firstPass = new Date(guessUtc.getTime() - firstOffset);
+  const secondOffset = getTimezoneOffsetMs(firstPass, timezone);
+  return new Date(guessUtc.getTime() - secondOffset);
 }
 
 /**
@@ -108,4 +116,24 @@ export function isWithinQuietHours(
   }
   // Overnight quiet hours (e.g., 22:00 -> 07:00)
   return localTimeHHmm >= quietStart || localTimeHHmm < quietEnd;
+}
+
+/**
+ * Returns true if localTimeHHmm is at or within windowMinutes after targetTimeHHmm
+ * on the same local day, allowing missed-minute cron ticks to catch up safely.
+ */
+export function isWithinScheduleWindow(
+  localTimeHHmm: string,
+  targetTimeHHmm: string,
+  windowMinutes = 15,
+): boolean {
+  if (!/^\d{2}:\d{2}$/.test(localTimeHHmm) || !/^\d{2}:\d{2}$/.test(targetTimeHHmm)) {
+    return false;
+  }
+  const [lh, lm] = localTimeHHmm.split(':').map(Number);
+  const [th, tm] = targetTimeHHmm.split(':').map(Number);
+  const localTotal = lh * 60 + lm;
+  const targetTotal = th * 60 + tm;
+  const diff = localTotal - targetTotal;
+  return diff >= 0 && diff < windowMinutes;
 }

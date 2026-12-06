@@ -56,7 +56,7 @@ export class TasksController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTaskDto,
   ) {
-    return this.tasksService.update(user.userId, id, dto);
+    return this.tasksService.update(user.userId, id, dto, user.timezone);
   }
 
   @Post(':id/complete')
@@ -67,7 +67,7 @@ export class TasksController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CompleteTaskDto,
   ) {
-    return this.tasksService.complete(user.userId, id, dto);
+    return this.tasksService.complete(user.userId, id, dto, user.timezone);
   }
 
   @Post(':id/reopen')

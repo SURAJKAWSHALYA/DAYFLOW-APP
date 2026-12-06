@@ -9,6 +9,7 @@ import * as webpush from 'web-push';
 import { DEFAULT_TIMEZONE, NotificationType } from '../shared';
 import {
   isWithinQuietHours,
+  isWithinScheduleWindow,
   toLocalDateString,
   toLocalTimeString,
 } from '../common/domain/timezone.util';
@@ -283,7 +284,10 @@ export class NotificationsService {
         const localDate = toLocalDateString(now, safeTz);
         const localTime = toLocalTimeString(now, safeTz);
 
-        if (prefs.dailyPlanningEnabled && localTime === prefs.planningTime) {
+        if (
+          prefs.dailyPlanningEnabled &&
+          isWithinScheduleWindow(localTime, prefs.planningTime, 15)
+        ) {
           await this.createIdempotentNotification({
             userId: u.id,
             title: '9:00 PM Daily Planning',
@@ -295,7 +299,10 @@ export class NotificationsService {
           });
         }
 
-        if (prefs.morningSummaryEnabled && localTime === prefs.morningSummaryTime) {
+        if (
+          prefs.morningSummaryEnabled &&
+          isWithinScheduleWindow(localTime, prefs.morningSummaryTime, 15)
+        ) {
           await this.createIdempotentNotification({
             userId: u.id,
             title: 'Good Morning — Today’s Plan',

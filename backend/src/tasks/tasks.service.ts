@@ -12,7 +12,11 @@ import {
   isTaskOverdue,
   isValidTaskTransition,
 } from '../common/domain/task-logic.util';
-import { toLocalDateString } from '../common/domain/timezone.util';
+import {
+  localDateTimeToUtc,
+  toLocalDateString,
+  toLocalTimeString,
+} from '../common/domain/timezone.util';
 import {
   CompleteTaskDto,
   CreateTaskDto,
@@ -226,7 +230,12 @@ export class TasksService {
     return this.withDerivedFields(created);
   }
 
-  async update(userId: string, taskId: string, dto: UpdateTaskDto) {
+  async update(
+    userId: string,
+    taskId: string,
+    dto: UpdateTaskDto,
+    timezone: string = DEFAULT_TIMEZONE,
+  ) {
     const existing = await this.prisma.task.findFirst({
       where: { id: taskId, userId, deletedAt: null },
     });
@@ -298,15 +307,23 @@ export class TasksService {
     }
 
     if (dto.status === TaskStatus.COMPLETED && existing.status !== TaskStatus.COMPLETED) {
-      return this.complete(userId, taskId, {
-        actualMinutes: dto.actualMinutes ?? undefined,
-      });
+      return this.complete(
+        userId,
+        taskId,
+        { actualMinutes: dto.actualMinutes ?? undefined },
+        timezone,
+      );
     }
 
     return this.getById(userId, taskId);
   }
 
-  async complete(userId: string, taskId: string, dto: CompleteTaskDto = {}) {
+  async complete(
+    userId: string,
+    taskId: string,
+    dto: CompleteTaskDto = {},
+    timezone: string = DEFAULT_TIMEZONE,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const task = await tx.task.findFirst({
         where: { id: taskId, userId, deletedAt: null },
@@ -381,6 +398,15 @@ export class TasksService {
           });
 
           if (!existingNext) {
+            const nextOccStr = nextOccDate.toISOString().slice(0, 10);
+            const nextDueAt = task.dueAt
+              ? localDateTimeToUtc(
+                  nextOccStr,
+                  toLocalTimeString(task.dueAt, timezone),
+                  timezone,
+                )
+              : null;
+
             nextRecurringTask = await tx.task.create({
               data: {
                 userId,
@@ -394,17 +420,7 @@ export class TasksService {
                 priority: task.recurringRule.priority,
                 status: TaskStatus.PENDING,
                 estimatedMinutes: task.recurringRule.estimatedMinutes,
-                dueAt: task.dueAt
-                  ? new Date(
-                      Date.UTC(
-                        nextOccDate.getUTCFullYear(),
-                        nextOccDate.getUTCMonth(),
-                        nextOccDate.getUTCDate(),
-                        task.dueAt.getUTCHours(),
-                        task.dueAt.getUTCMinutes(),
-                      ),
-                    )
-                  : nextOccDate,
+                dueAt: nextDueAt,
               },
             });
           }
