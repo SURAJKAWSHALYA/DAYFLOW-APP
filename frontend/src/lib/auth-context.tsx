@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ApiError, apiFetch, clearTokens, setTokens } from './api';
+import { detectBrowserTimeZone } from './date-utils';
 import { ThemeMode, useTheme } from './theme-context';
 
 export interface UserProfile {
@@ -12,6 +13,7 @@ export interface UserProfile {
   preferences?: {
     theme: ThemeMode;
     weekStartsOn: string;
+    dateFormat: string;
     timeFormat: string;
     dailyFocusTarget: number;
     workDayStart: string;
@@ -147,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string,
     password: string,
     displayName: string,
-    timezone = 'Asia/Colombo',
+    timezone = detectBrowserTimeZone(),
   ) => {
     const res = await apiFetch<{
       accessToken: string;

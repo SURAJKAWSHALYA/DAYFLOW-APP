@@ -5,17 +5,27 @@ import { Bell, Download, Save } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { detectBrowserTimeZone, isValidIanaTimeZone } from '@/lib/date-utils';
 import { ThemeMode, useTheme } from '@/lib/theme-context';
 
 export default function SettingsPage() {
   const { user, refreshUser } = useAuth();
   const { theme, setTheme } = useTheme();
   const [displayName, setDisplayName] = useState('');
-  const [timezone, setTimezone] = useState('Asia/Colombo');
+  const [timezone, setTimezone] = useState(() => detectBrowserTimeZone());
+  const [weekStartsOn, setWeekStartsOn] = useState<'MONDAY' | 'SUNDAY'>('MONDAY');
+  const [timeFormat, setTimeFormat] = useState<'12H' | '24H'>('24H');
+  const [workDayStart, setWorkDayStart] = useState('08:00');
+  const [workDayEnd, setWorkDayEnd] = useState('22:00');
   const [dailyFocusTarget, setDailyFocusTarget] = useState(120);
   const [planningTime, setPlanningTime] = useState('21:00');
+  const [morningSummaryTime, setMorningSummaryTime] = useState('07:30');
   const [dailyPlanningEnabled, setDailyPlanningEnabled] = useState(true);
   const [morningSummaryEnabled, setMorningSummaryEnabled] = useState(true);
+  const [habitRemindersEnabled, setHabitRemindersEnabled] = useState(true);
+  const [overdueAlertsEnabled, setOverdueAlertsEnabled] = useState(true);
+  const [weeklyReviewEnabled, setWeeklyReviewEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [quietHoursStart, setQuietHoursStart] = useState('');
   const [quietHoursEnd, setQuietHoursEnd] = useState('');
   const [saved, setSaved] = useState('');
@@ -27,22 +37,22 @@ export default function SettingsPage() {
     if (!user) return;
     setDisplayName(user.displayName);
     setTimezone(user.timezone);
+    setWeekStartsOn((user.preferences?.weekStartsOn as 'MONDAY' | 'SUNDAY') ?? 'MONDAY');
+    setTimeFormat((user.preferences?.timeFormat as '12H' | '24H') ?? '24H');
+    setWorkDayStart(user.preferences?.workDayStart ?? '08:00');
+    setWorkDayEnd(user.preferences?.workDayEnd ?? '22:00');
     setDailyFocusTarget(user.preferences?.dailyFocusTarget ?? 120);
     setPlanningTime(user.notificationPreferences?.planningTime ?? '21:00');
+    setMorningSummaryTime(user.notificationPreferences?.morningSummaryTime ?? '07:30');
     setDailyPlanningEnabled(user.notificationPreferences?.dailyPlanningEnabled ?? true);
     setMorningSummaryEnabled(user.notificationPreferences?.morningSummaryEnabled ?? true);
+    setHabitRemindersEnabled(user.notificationPreferences?.habitRemindersEnabled ?? true);
+    setOverdueAlertsEnabled(user.notificationPreferences?.overdueAlertsEnabled ?? true);
+    setWeeklyReviewEnabled(user.notificationPreferences?.weeklyReviewEnabled ?? true);
+    setSoundEnabled(user.notificationPreferences?.soundEnabled ?? true);
     setQuietHoursStart(user.notificationPreferences?.quietHoursStart ?? '');
     setQuietHoursEnd(user.notificationPreferences?.quietHoursEnd ?? '');
   }, [user]);
-
-  const isValidTimeZone = (tz: string) => {
-    try {
-      Intl.DateTimeFormat(undefined, { timeZone: tz });
-      return true;
-    } catch {
-      return false;
-    }
-  };
 
   const urlBase64ToUint8Array = (base64String: string) => {
     const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -62,8 +72,8 @@ export default function SettingsPage() {
       setError('Display name is required.');
       return;
     }
-    if (!trimmedTz || !isValidTimeZone(trimmedTz)) {
-      setError('Please enter a valid IANA timezone (e.g. Asia/Colombo, UTC).');
+    if (!trimmedTz || !isValidIanaTimeZone(trimmedTz)) {
+      setError('Please enter a valid IANA timezone (e.g. America/New_York, Europe/London, UTC).');
       return;
     }
     const focusTarget = Number(dailyFocusTarget);
@@ -71,8 +81,16 @@ export default function SettingsPage() {
       setError('Daily focus target must be an integer between 15 and 720 minutes.');
       return;
     }
-    if (!/^\d{2}:\d{2}$/.test(planningTime)) {
-      setError('Planning time must be in HH:mm format.');
+    if (!/^\d{2}:\d{2}$/.test(workDayStart) || !/^\d{2}:\d{2}$/.test(workDayEnd)) {
+      setError('Work day start and end must be in HH:mm format.');
+      return;
+    }
+    if (workDayStart >= workDayEnd) {
+      setError('Work day end must be after work day start.');
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(planningTime) || !/^\d{2}:\d{2}$/.test(morningSummaryTime)) {
+      setError('Planning time and morning summary time must be in HH:mm format.');
       return;
     }
     if ((quietHoursStart && !quietHoursEnd) || (!quietHoursStart && quietHoursEnd)) {
@@ -89,6 +107,10 @@ export default function SettingsPage() {
             displayName: trimmedName,
             timezone: trimmedTz,
             theme,
+            weekStartsOn,
+            timeFormat,
+            workDayStart,
+            workDayEnd,
             dailyFocusTarget: focusTarget,
           }),
         }),
@@ -96,8 +118,13 @@ export default function SettingsPage() {
           method: 'PATCH',
           body: JSON.stringify({
             planningTime,
+            morningSummaryTime,
             dailyPlanningEnabled,
             morningSummaryEnabled,
+            habitRemindersEnabled,
+            overdueAlertsEnabled,
+            weeklyReviewEnabled,
+            soundEnabled,
             quietHoursStart: quietHoursStart || null,
             quietHoursEnd: quietHoursEnd || null,
           }),
@@ -236,6 +263,46 @@ export default function SettingsPage() {
                 className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
               />
             </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-df-muted">Week Starts On</label>
+              <select
+                value={weekStartsOn}
+                onChange={(e) => setWeekStartsOn(e.target.value as 'MONDAY' | 'SUNDAY')}
+                className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+              >
+                <option value="MONDAY">Monday</option>
+                <option value="SUNDAY">Sunday</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-df-muted">Time Format</label>
+              <select
+                value={timeFormat}
+                onChange={(e) => setTimeFormat(e.target.value as '12H' | '24H')}
+                className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+              >
+                <option value="24H">24-hour (14:30)</option>
+                <option value="12H">12-hour (2:30 PM)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-df-muted">Work Day Start</label>
+              <input
+                type="time"
+                value={workDayStart}
+                onChange={(e) => setWorkDayStart(e.target.value)}
+                className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-df-muted">Work Day End</label>
+              <input
+                type="time"
+                value={workDayEnd}
+                onChange={(e) => setWorkDayEnd(e.target.value)}
+                className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+              />
+            </div>
           </div>
 
           <div id="notifications" className="space-y-3 border-t border-df-border pt-5">
@@ -265,6 +332,47 @@ export default function SettingsPage() {
                   onChange={(e) => setMorningSummaryEnabled(e.target.checked)}
                 />
                 <span>Morning Daily Summary</span>
+              </label>
+              <div>
+                <label className="mb-1 block text-xs text-df-muted">Morning Summary Time</label>
+                <input
+                  type="time"
+                  value={morningSummaryTime}
+                  onChange={(e) => setMorningSummaryTime(e.target.value)}
+                  className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={habitRemindersEnabled}
+                  onChange={(e) => setHabitRemindersEnabled(e.target.checked)}
+                />
+                <span>Habit Reminders</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={overdueAlertsEnabled}
+                  onChange={(e) => setOverdueAlertsEnabled(e.target.checked)}
+                />
+                <span>Overdue Task Alerts</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={weeklyReviewEnabled}
+                  onChange={(e) => setWeeklyReviewEnabled(e.target.checked)}
+                />
+                <span>Weekly Review Reminder</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={soundEnabled}
+                  onChange={(e) => setSoundEnabled(e.target.checked)}
+                />
+                <span>Notification Sound</span>
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <div>

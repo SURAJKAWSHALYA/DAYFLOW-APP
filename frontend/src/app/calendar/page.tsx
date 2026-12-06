@@ -4,6 +4,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Calendar, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { ApiError, apiFetch } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+import {
+  addDaysToDateStr,
+  addMonthsToDateStr,
+  detectBrowserTimeZone,
+  formatDateInZone,
+  formatTimeInZone,
+  getWeekStartDateStr,
+  localDateTimeToUtcIso,
+  toLocalDateStr,
+} from '@/lib/date-utils';
 
 interface ScheduleBlock {
   id: string;
@@ -27,8 +38,13 @@ interface TaskSummary {
 }
 
 export default function CalendarPage() {
+  const { user } = useAuth();
+  const timezone = user?.timezone ?? detectBrowserTimeZone();
+  const timeFormat = user?.preferences?.timeFormat ?? '24H';
+  const weekStartsOn = user?.preferences?.weekStartsOn ?? 'MONDAY';
+
   const [view, setView] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
-  const [anchorDate, setAnchorDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [anchorDate, setAnchorDate] = useState(() => toLocalDateStr(new Date(), timezone));
   const [schedules, setSchedules] = useState<ScheduleBlock[]>([]);
   const [deadlines, setDeadlines] = useState<Array<{ id: string; title: string; dueAt: string }>>([]);
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
@@ -36,62 +52,84 @@ export default function CalendarPage() {
   const [startAt, setStartAt] = useState('');
   const [endAt, setEndAt] = useState('');
   const [conflictWarning, setConflictWarning] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   const [allowOverlap, setAllowOverlap] = useState(false);
 
   const getRange = useCallback(() => {
-    const base = new Date(`${anchorDate}T00:00:00`);
-    const start = new Date(base);
-    const end = new Date(base);
-    if (view === 'daily') {
-      end.setDate(end.getDate() + 1);
-    } else if (view === 'weekly') {
-      const day = start.getDay();
-      const diff = day === 0 ? -6 : 1 - day;
-      start.setDate(start.getDate() + diff);
-      end.setTime(start.getTime());
-      end.setDate(end.getDate() + 7);
-    } else {
-      start.setDate(1);
-      end.setMonth(end.getMonth() + 1, 1);
+    let startStr = anchorDate;
+    let endStr = addDaysToDateStr(anchorDate, 1);
+    if (view === 'weekly') {
+      startStr = getWeekStartDateStr(anchorDate, weekStartsOn);
+      endStr = addDaysToDateStr(startStr, 7);
+    } else if (view === 'monthly') {
+      startStr = `${anchorDate.slice(0, 7)}-01`;
+      endStr = addMonthsToDateStr(startStr, 1);
     }
-    return { start: start.toISOString(), end: end.toISOString() };
-  }, [anchorDate, view]);
+    return {
+      start: localDateTimeToUtcIso(startStr, '00:00', timezone),
+      end: localDateTimeToUtcIso(endStr, '00:00', timezone),
+    };
+  }, [anchorDate, view, weekStartsOn, timezone]);
 
   const loadCalendar = useCallback(async () => {
-    const { start, end } = getRange();
-    const [calRes, tasksRes] = await Promise.all([
-      apiFetch<{ schedules: ScheduleBlock[]; deadlineTasks: Array<{ id: string; title: string; dueAt: string }> }>(
-        `/schedules?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
-      ),
-      apiFetch<{ items: TaskSummary[] }>('/tasks?limit=100'),
-    ]);
-    setSchedules(calRes.schedules);
-    setDeadlines(calRes.deadlineTasks);
-    setTasks(tasksRes.items);
+    setLoading(true);
+    setError('');
+    try {
+      const { start, end } = getRange();
+      const [calRes, tasksRes] = await Promise.all([
+        apiFetch<{ schedules: ScheduleBlock[]; deadlineTasks: Array<{ id: string; title: string; dueAt: string }> }>(
+          `/schedules?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+        ),
+        apiFetch<{ items: TaskSummary[] }>('/tasks?limit=100'),
+      ]);
+      setSchedules(calRes.schedules);
+      setDeadlines(calRes.deadlineTasks);
+      setTasks(tasksRes.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load calendar');
+    } finally {
+      setLoading(false);
+    }
   }, [getRange]);
 
   useEffect(() => {
     loadCalendar();
   }, [loadCalendar]);
 
+  useEffect(() => {
+    const onChanged = () => loadCalendar();
+    window.addEventListener('dayflow:data-changed', onChanged);
+    return () => window.removeEventListener('dayflow:data-changed', onChanged);
+  }, [loadCalendar]);
+
   const shiftDate = (dir: number) => {
-    const d = new Date(`${anchorDate}T00:00:00`);
-    if (view === 'daily') d.setDate(d.getDate() + dir);
-    else if (view === 'weekly') d.setDate(d.getDate() + dir * 7);
-    else d.setMonth(d.getMonth() + dir);
-    setAnchorDate(d.toISOString().slice(0, 10));
+    if (view === 'daily') setAnchorDate((prev) => addDaysToDateStr(prev, dir));
+    else if (view === 'weekly') setAnchorDate((prev) => addDaysToDateStr(prev, dir * 7));
+    else setAnchorDate((prev) => addMonthsToDateStr(prev, dir));
   };
 
   const handleSchedule = async (e: React.FormEvent, forceOverlap = false) => {
     e.preventDefault();
     setConflictWarning('');
+    setError('');
+    if (!selectedTaskId || !startAt || !endAt) {
+      setError('Please select a task, start time, and end time.');
+      return;
+    }
+    const startDate = new Date(startAt);
+    const endDate = new Date(endAt);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+      setError('End time must be after start time.');
+      return;
+    }
     try {
       await apiFetch('/schedules', {
         method: 'POST',
         body: JSON.stringify({
           taskId: selectedTaskId,
-          startAt: new Date(startAt).toISOString(),
-          endAt: new Date(endAt).toISOString(),
+          startAt: startDate.toISOString(),
+          endAt: endDate.toISOString(),
           allowOverlap: forceOverlap || allowOverlap,
         }),
       });
@@ -103,14 +141,19 @@ export default function CalendarPage() {
       if (err instanceof ApiError && err.status === 409) {
         setConflictWarning(err.message);
       } else {
-        setConflictWarning(err instanceof Error ? err.message : 'Failed to schedule');
+        setError(err instanceof Error ? err.message : 'Failed to schedule');
       }
     }
   };
 
   const handleDelete = async (id: string) => {
-    await apiFetch(`/schedules/${id}`, { method: 'DELETE' });
-    await loadCalendar();
+    setError('');
+    try {
+      await apiFetch(`/schedules/${id}`, { method: 'DELETE' });
+      await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove time block');
+    }
   };
 
   return (
@@ -194,6 +237,15 @@ export default function CalendarPage() {
           </button>
         </form>
 
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-df-error/40 bg-df-error/10 p-3 text-sm text-df-error"
+          >
+            {error}
+          </div>
+        )}
+
         {conflictWarning && (
           <div className="flex flex-col gap-2 rounded-xl border border-df-warning/50 bg-df-warning/10 p-4 text-sm text-df-warning sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
@@ -212,7 +264,11 @@ export default function CalendarPage() {
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-3 lg:col-span-2">
             <h2 className="text-base font-semibold">Scheduled Time Blocks ({schedules.length})</h2>
-            {schedules.length === 0 ? (
+            {loading ? (
+              <div className="rounded-xl border border-df-border bg-df-card p-8 text-center text-sm text-df-muted">
+                Loading calendar...
+              </div>
+            ) : schedules.length === 0 ? (
               <div className="rounded-xl border border-df-border bg-df-card p-8 text-center text-sm text-df-muted">
                 No time blocks scheduled in this {view} window.
               </div>
@@ -225,15 +281,14 @@ export default function CalendarPage() {
                   <div>
                     <div className="font-medium">{s.task.title}</div>
                     <div className="mt-1 text-xs text-df-muted">
-                      {new Date(s.startAt).toLocaleString()} →{' '}
-                      {new Date(s.endAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatDateInZone(s.startAt, timezone)}{' '}
+                      {formatTimeInZone(s.startAt, timezone, timeFormat)} →{' '}
+                      {formatTimeInZone(s.endAt, timezone, timeFormat)}
                     </div>
                   </div>
                   <button
                     onClick={() => handleDelete(s.id)}
+                    aria-label="Remove time block"
                     className="rounded-lg p-2 text-df-muted hover:text-df-error"
                     title="Remove time block"
                   >
@@ -258,7 +313,8 @@ export default function CalendarPage() {
                 <div key={d.id} className="rounded-xl border border-df-border bg-df-card p-3">
                   <div className="text-sm font-medium">{d.title}</div>
                   <div className="mt-1 text-xs text-df-muted">
-                    Due {new Date(d.dueAt).toLocaleString()}
+                    Due {formatDateInZone(d.dueAt, timezone)}{' '}
+                    {formatTimeInZone(d.dueAt, timezone, timeFormat)}
                   </div>
                 </div>
               ))

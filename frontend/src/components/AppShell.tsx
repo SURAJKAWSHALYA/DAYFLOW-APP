@@ -54,6 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [quickPriority, setQuickPriority] = useState('MEDIUM');
   const [quickMinutes, setQuickMinutes] = useState('30');
   const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
 
   useEffect(() => {
     if (!loading && !user) {
@@ -80,6 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     e.preventDefault();
     if (!quickTitle.trim()) return;
     setQuickSaving(true);
+    setQuickError('');
     try {
       await apiFetch('/tasks', {
         method: 'POST',
@@ -91,9 +93,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       });
       setQuickTitle('');
       setQuickOpen(false);
+      window.dispatchEvent(new CustomEvent('dayflow:data-changed'));
       router.refresh();
+    } catch (err) {
+      setQuickError(err instanceof Error ? err.message : 'Failed to create task');
     } finally {
       setQuickSaving(false);
+    }
+  };
+
+  const handleToggleTheme = () => {
+    const nextTheme = resolvedTheme === 'dark' ? 'LIGHT' : 'DARK';
+    setTheme(nextTheme);
+    if (user) {
+      apiFetch('/users/me', {
+        method: 'PATCH',
+        body: JSON.stringify({ theme: nextTheme }),
+      }).catch(() => {});
     }
   };
 
@@ -217,7 +233,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
 
             <button
-              onClick={() => setTheme(resolvedTheme === 'dark' ? 'LIGHT' : 'DARK')}
+              onClick={handleToggleTheme}
+              aria-label="Toggle theme"
               className="rounded-lg border border-df-border p-2 text-df-muted hover:text-df-text"
               title="Toggle theme"
             >
