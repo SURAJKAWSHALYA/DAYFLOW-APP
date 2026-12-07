@@ -149,6 +149,10 @@ model User {
   pushSubscriptions       PushSubscription[]
   notes                   Note[]
   attachments             Attachment[]
+  aiConversations         AiConversation[]
+  aiMessages              AiMessage[]
+  aiActionProposals       AiActionProposal[]
+  aiToolExecutionLogs     AiToolExecutionLog[]
 
   @@map("users")
 }
@@ -570,4 +574,87 @@ model Attachment {
   @@index([taskId])
   @@index([projectId])
   @@map("attachments")
+}
+
+model AiConversation {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String   @db.VarChar(200)
+  provider  String   @default("dayflow-local") @db.VarChar(40)
+  model     String   @default("dayflow-assistant-v1") @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+  proposals AiActionProposal[]
+  toolLogs  AiToolExecutionLog[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  role           String   @db.VarChar(20)
+  content        String   @db.Text
+  sectionsJson   Json?    @map("sections_json")
+  providerMeta   Json?    @map("provider_meta")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation AiConversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  proposals    AiActionProposal[]
+
+  @@index([conversationId, createdAt])
+  @@index([userId])
+  @@map("ai_messages")
+}
+
+model AiActionProposal {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  messageId      String?   @map("message_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  toolName       String    @map("tool_name") @db.VarChar(80)
+  summary        String    @db.VarChar(300)
+  argsJson       Json      @map("args_json")
+  previewJson    Json      @map("preview_json")
+  status         String    @default("PENDING") @db.VarChar(24)
+  resultJson     Json?     @map("result_json")
+  errorMessage   String?   @map("error_message") @db.Text
+  executedAt     DateTime? @map("executed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message      AiMessage?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([conversationId, createdAt])
+  @@map("ai_action_proposals")
+}
+
+model AiToolExecutionLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  conversationId String?  @map("conversation_id") @db.Uuid
+  proposalId     String?  @map("proposal_id") @db.Uuid
+  toolName       String   @map("tool_name") @db.VarChar(80)
+  toolType       String   @map("tool_type") @db.VarChar(16)
+  status         String   @db.VarChar(20)
+  durationMs     Int      @default(0) @map("duration_ms")
+  inputSummary   Json     @map("input_summary")
+  outputSummary  Json?    @map("output_summary")
+  errorMessage   String?  @map("error_message") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation AiConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([toolName])
+  @@map("ai_tool_execution_logs")
 }

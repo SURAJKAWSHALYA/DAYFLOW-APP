@@ -33,6 +33,7 @@ import { Button, Dialog, Input, Select, useToast } from '@/components/ui';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/assistant', label: 'AI Assistant', icon: Sparkles },
   { href: '/tasks', label: 'My Tasks', icon: CheckSquare },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/planner', label: 'Daily Planner', icon: Sparkles },

@@ -1029,6 +1029,10 @@ export class DemoService {
       if (!demoUser) return;
 
       const uid = demoUser.id;
+      await tx.aiToolExecutionLog.deleteMany({ where: { userId: uid } });
+      await tx.aiActionProposal.deleteMany({ where: { userId: uid } });
+      await tx.aiMessage.deleteMany({ where: { userId: uid } });
+      await tx.aiConversation.deleteMany({ where: { userId: uid } });
       await tx.notification.deleteMany({ where: { userId: uid } });
       await tx.taskReminder.deleteMany({ where: { task: { userId: uid } } });
       await tx.taskSchedule.deleteMany({ where: { userId: uid } });

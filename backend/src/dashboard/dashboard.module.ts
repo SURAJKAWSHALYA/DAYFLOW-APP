@@ -9,5 +9,6 @@ import { DashboardService } from './dashboard.service';
   imports: [AnalyticsModule, HabitsModule, GoalsModule],
   controllers: [DashboardController],
   providers: [DashboardService],
+  exports: [DashboardService],
 })
 export class DashboardModule {}

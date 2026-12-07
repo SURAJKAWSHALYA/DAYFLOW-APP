@@ -1,5 +1,10 @@
-const API_BASE =
+export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+
+export function getAccessToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return localStorage.getItem('dayflow_access_token');
+}
 
 export class ApiError extends Error {
   status: number;
@@ -9,11 +14,6 @@ export class ApiError extends Error {
     this.status = status;
     this.data = data;
   }
-}
-
-function getAccessToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('dayflow_access_token');
 }
 
 function getRefreshToken(): string | null {

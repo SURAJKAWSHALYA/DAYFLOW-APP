@@ -529,5 +529,57 @@ describe('DAYFLOW Real-DB Integration & E2E Journeys (dayflow_test)', () => {
       .expect(200);
     expect(regenRes.body.counts.projects).toBe(4);
     expect(regenRes.body.counts.tasks).toBe(20);
+
+    // 11. Central AI Assistant: tool proposals, multi-user isolation, approval execution & SSE stream
+    const aiChatRes = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'Create a task to finish my AI assignment tomorrow.' })
+      .expect(200);
+
+    expect(aiChatRes.body.proposals).toHaveLength(1);
+    expect(aiChatRes.body.proposals[0].toolName).toBe('createTask');
+    expect(aiChatRes.body.proposals[0].status).toBe('PENDING');
+
+    const convId = aiChatRes.body.conversationId as string;
+    const proposalId = aiChatRes.body.proposals[0].id as string;
+
+    // Cross-user isolation: User B cannot view User A's conversation or approve User A's proposal
+    await request(app.getHttpServer())
+      .get(`/api/v1/ai/conversations/${convId}`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/ai/proposals/${proposalId}/approve`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(404);
+
+    // User A approves the proposal -> creates real task and logs tool execution
+    const approveRes = await request(app.getHttpServer())
+      .post(`/api/v1/ai/proposals/${proposalId}/approve`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(approveRes.body.proposal.status).toBe('EXECUTED');
+    expect(approveRes.body.proposal.resultJson.title).toMatch(/finish my AI assignment/i);
+
+    // Verify User B can use AI independently in their own isolated account
+    const aiStreamRes = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat/stream')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ message: 'Summarize my productivity this week.' })
+      .expect(200);
+    expect(aiStreamRes.text).toContain('event: status');
+    expect(aiStreamRes.text).toContain('event: delta');
+    expect(aiStreamRes.text).toContain('event: complete');
+
+    // Verify audit logs recorded for User A
+    const auditLogsRes = await request(app.getHttpServer())
+      .get('/api/v1/ai/audit-logs')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(auditLogsRes.body.some((l: { toolName: string }) => l.toolName === 'createTask')).toBe(
+      true,
+    );
   });
 });
