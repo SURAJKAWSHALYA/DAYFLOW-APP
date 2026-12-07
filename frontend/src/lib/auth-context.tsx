@@ -37,6 +37,7 @@ interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginDemo: () => Promise<void>;
   register: (
     email: string,
     password: string,
@@ -51,6 +52,7 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
   login: async () => {},
+  loginDemo: async () => {},
   register: async () => {},
   logout: async () => {},
   refreshUser: async () => {},
@@ -155,6 +157,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(false);
   };
 
+  const loginDemo = async () => {
+    const res = await apiFetch<{
+      accessToken: string;
+      refreshToken: string;
+      user: UserProfile;
+    }>('/demo/login', { method: 'POST' }, false);
+    setTokens(res.accessToken, res.refreshToken);
+    applyUser(res.user);
+    setLoading(false);
+  };
+
   const register = async (
     email: string,
     password: string,
@@ -190,7 +203,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, loginDemo, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

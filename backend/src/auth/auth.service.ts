@@ -310,6 +310,19 @@ export class AuthService {
     return { providers };
   }
 
+  async issueDemoSession(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { preferences: true, notificationPreferences: true },
+    });
+    if (!user) {
+      throw new UnauthorizedException('Demo user not found');
+    }
+    const tokens = await this.issueTokens(user.id, user.email);
+    const { passwordHash: _pw, refreshTokenHash: _rt, resetTokenHash: _rst, ...safeUser } = user;
+    return { ...tokens, user: safeUser };
+  }
+
   private hashRefreshToken(token: string): string {
     return crypto.createHash('sha256').update(token).digest('hex');
   }

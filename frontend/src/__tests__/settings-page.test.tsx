@@ -94,11 +94,14 @@ describe('SettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /save settings/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/valid IANA timezone/i);
-    expect(mockApiFetch).not.toHaveBeenCalled();
+    expect(mockApiFetch).not.toHaveBeenCalledWith('/users/me', expect.anything());
   });
 
   it('surfaces backend error message when save fails', async () => {
-    mockApiFetch.mockRejectedValueOnce(new Error('Validation failed'));
+    mockApiFetch.mockImplementation(async (path: string) => {
+      if (path === '/demo/me-status') return { enabled: false };
+      throw new Error('Validation failed');
+    });
     render(<SettingsPage />);
 
     fireEvent.click(screen.getByRole('button', { name: /save settings/i }));

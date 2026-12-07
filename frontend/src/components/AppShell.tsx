@@ -1,5 +1,7 @@
 'use client';
 
+import { NotificationsBell } from './NotificationsBell';
+
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -238,6 +240,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
+            {user?.email === 'demo@dayflow.local' && (
+              <Link
+                href="/settings#demo"
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-amber-500 hover:bg-amber-500/20"
+                title="Isolated Demo Workspace — Manage in Settings"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                <span>DEMO DATA</span>
+              </Link>
+            )}
             <button
               onClick={() => setQuickOpen(true)}
               className="flex items-center gap-1.5 rounded-lg bg-df-primary px-3 py-1.5 text-sm font-medium text-white hover:opacity-90"
@@ -259,19 +271,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
 
-            <Link
-              href="/settings#notifications"
-              aria-label="Notifications"
-              className="relative rounded-lg border border-df-border p-2 text-df-muted transition-colors hover:bg-df-hover hover:text-df-text"
-              title="Notifications"
-            >
-              <Bell className="h-4 w-4" aria-hidden="true" />
-              {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-df-error text-[10px] font-bold text-white">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </Link>
+            <NotificationsBell unreadCount={unreadCount} />
           </div>
         </header>
 

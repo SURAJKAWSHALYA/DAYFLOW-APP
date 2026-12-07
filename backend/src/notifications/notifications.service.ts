@@ -80,6 +80,21 @@ export class NotificationsService {
     });
   }
 
+  async snooze(userId: string, id: string, minutes = 15) {
+    const notif = await this.prisma.notification.findFirst({ where: { id, userId } });
+    if (!notif) throw new NotFoundException('Notification not found');
+
+    const safeMinutes = Math.min(180, Math.max(5, minutes));
+    return this.prisma.notification.update({
+      where: { id },
+      data: {
+        status: PrismaNotifStatus.PENDING,
+        scheduledAt: new Date(Date.now() + safeMinutes * 60 * 1000),
+        readAt: null,
+      },
+    });
+  }
+
   async registerPushSubscription(
     userId: string,
     sub: { endpoint: string; keys: { p256dh: string; auth: string }; userAgent?: string },
@@ -286,7 +301,7 @@ export class NotificationsService {
 
         if (
           prefs.dailyPlanningEnabled &&
-          isWithinScheduleWindow(localTime, prefs.planningTime, 15)
+          isWithinScheduleWindow(localTime, prefs.planningTime, 180)
         ) {
           await this.createIdempotentNotification({
             userId: u.id,
@@ -301,7 +316,7 @@ export class NotificationsService {
 
         if (
           prefs.morningSummaryEnabled &&
-          isWithinScheduleWindow(localTime, prefs.morningSummaryTime, 15)
+          isWithinScheduleWindow(localTime, prefs.morningSummaryTime, 120)
         ) {
           await this.createIdempotentNotification({
             userId: u.id,
@@ -315,6 +330,82 @@ export class NotificationsService {
         }
       } catch (err) {
         this.logger.error(`Failed processing scheduled notifications for user ${u.id}: ${String(err)}`);
+      }
+    }
+
+    // 3. Deliver deferred quiet-hours or snoozed PENDING notifications whose scheduledAt <= now
+    const pendingDue = await this.prisma.notification.findMany({
+      where: {
+        status: PrismaNotifStatus.PENDING,
+        scheduledAt: { lte: now },
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            timezone: true,
+            notificationPreferences: true,
+          },
+        },
+      },
+      take: 50,
+    });
+
+    for (const pending of pendingDue) {
+      try {
+        const safeTz = isValidIanaTimeZone(pending.user.timezone)
+          ? pending.user.timezone
+          : DEFAULT_TIMEZONE;
+        const localTime = toLocalTimeString(now, safeTz);
+        const prefs = pending.user.notificationPreferences;
+        const inQuiet = isWithinQuietHours(
+          localTime,
+          prefs?.quietHoursStart,
+          prefs?.quietHoursEnd,
+        );
+        if (inQuiet && pending.notificationType !== NotificationType.TASK_REMINDER) {
+          continue;
+        }
+
+        let pushStatus: PrismaPushStatus = PrismaPushStatus.NOT_APPLICABLE;
+        if (this.pushConfigured) {
+          const subs = await this.prisma.pushSubscription.findMany({
+            where: { userId: pending.userId },
+          });
+          if (subs.length === 0) {
+            pushStatus = PrismaPushStatus.SKIPPED;
+          } else {
+            let deliveredAny = false;
+            for (const s of subs) {
+              try {
+                await webpush.sendNotification(
+                  { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+                  JSON.stringify({ title: pending.title, body: pending.body }),
+                );
+                deliveredAny = true;
+              } catch (err) {
+                const statusCode = (err as { statusCode?: number })?.statusCode;
+                if (statusCode === 404 || statusCode === 410) {
+                  await this.prisma.pushSubscription
+                    .delete({ where: { id: s.id } })
+                    .catch(() => undefined);
+                }
+              }
+            }
+            pushStatus = deliveredAny ? PrismaPushStatus.DELIVERED : PrismaPushStatus.FAILED;
+          }
+        }
+
+        await this.prisma.notification.update({
+          where: { id: pending.id },
+          data: {
+            status: PrismaNotifStatus.SENT,
+            sentAt: now,
+            pushStatus,
+          },
+        });
+      } catch (err) {
+        this.logger.error(`Failed delivering pending notification ${pending.id}: ${String(err)}`);
       }
     }
   }

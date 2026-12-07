@@ -11,7 +11,17 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsString, IsUrl, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { NotificationsService } from './notifications.service';
@@ -36,6 +46,15 @@ export class PushSubscriptionDto {
   @ValidateNested()
   @Type(() => PushSubscriptionKeysDto)
   keys!: PushSubscriptionKeysDto;
+}
+
+export class SnoozeNotificationDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  @Max(180)
+  minutes?: number;
 }
 
 @ApiTags('Notifications')
@@ -86,5 +105,15 @@ export class NotificationsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.notificationsService.dismiss(user.userId, id);
+  }
+
+  @Post(':id/snooze')
+  @ApiOperation({ summary: 'Snooze a notification for N minutes (default 15)' })
+  snooze(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SnoozeNotificationDto,
+  ) {
+    return this.notificationsService.snooze(user.userId, id, dto.minutes ?? 15);
   }
 }

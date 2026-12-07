@@ -1,16 +1,35 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Bell, Download, Save, ShieldCheck } from 'lucide-react';
+import { Bell, Download, RotateCcw, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
-import { Button, Input } from '@/components/ui';
+import { Button, ConfirmDialog, ErrorState, Input, useToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { detectBrowserTimeZone, isValidIanaTimeZone } from '@/lib/date-utils';
 import { ThemeMode, useTheme } from '@/lib/theme-context';
 
+interface DemoStatus {
+  enabled: boolean;
+  active: boolean;
+  demoEmail: string;
+  seeded: boolean;
+  lastSeededAt: string | null;
+  counts: {
+    projects: number;
+    tasks: number;
+    schedules: number;
+    reminders: number;
+    habits: number;
+    dailyReviews: number;
+    notifications: number;
+    total: number;
+  };
+}
+
 export default function SettingsPage() {
-  const { user, logout, refreshUser } = useAuth();
+  const { user, logout, refreshUser, loginDemo } = useAuth();
+  const { success, error: showToastError } = useToast();
   const { theme, setTheme } = useTheme();
   const [displayName, setDisplayName] = useState('');
   const [timezone, setTimezone] = useState(() => detectBrowserTimeZone());
@@ -37,6 +56,25 @@ export default function SettingsPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [demoStatus, setDemoStatus] = useState<DemoStatus | null>(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState('');
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  const loadDemoStatus = async () => {
+    try {
+      const res = await apiFetch<DemoStatus>('/demo/me-status');
+      setDemoStatus(res);
+    } catch {
+      // Demo mode disabled or unavailable
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      void loadDemoStatus();
+    }
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
@@ -510,6 +548,188 @@ export default function SettingsPage() {
             </div>
           </form>
         </section>
+
+        {demoStatus?.enabled && (
+          <section
+            id="demo"
+            aria-label="Demo Workspace and Sample Data"
+            className="space-y-4 rounded-xl border border-df-border bg-df-card p-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-5 w-5 text-amber-500" aria-hidden="true" />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-semibold">Demo Workspace & Sample Data</h2>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        demoStatus.active
+                          ? 'bg-amber-500/15 text-amber-500'
+                          : 'border border-df-border text-df-muted'
+                      }`}
+                    >
+                      {demoStatus.active ? 'DEMO MODE ACTIVE' : 'DEMO MODE INACTIVE'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-df-muted">
+                    Isolated demo account: <span className="font-mono">{demoStatus.demoEmail}</span> · Real user data is never modified.
+                  </p>
+                </div>
+              </div>
+              {!demoStatus.active && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={demoBusy}
+                  onClick={async () => {
+                    setDemoBusy(true);
+                    setDemoError('');
+                    try {
+                      await loginDemo();
+                      await loadDemoStatus();
+                      success('Switched to Demo Workspace (Alex Morgan)');
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : 'Failed to switch to demo';
+                      setDemoError(msg);
+                      showToastError(msg);
+                    } finally {
+                      setDemoBusy(false);
+                    }
+                  }}
+                >
+                  Switch to Demo Account
+                </Button>
+              )}
+            </div>
+
+            {demoError && <ErrorState message={demoError} onRetry={loadDemoStatus} />}
+
+            <div className="grid gap-3 rounded-lg border border-df-border bg-df-bg p-4 text-xs sm:grid-cols-4">
+              <div>
+                <div className="text-df-muted">Total Demo Records</div>
+                <div className="mt-1 text-lg font-bold">{demoStatus.counts.total}</div>
+              </div>
+              <div>
+                <div className="text-df-muted">Projects / Tasks</div>
+                <div className="mt-1 text-lg font-bold">
+                  {demoStatus.counts.projects} / {demoStatus.counts.tasks}
+                </div>
+              </div>
+              <div>
+                <div className="text-df-muted">Events / Notifications</div>
+                <div className="mt-1 text-lg font-bold">
+                  {demoStatus.counts.schedules} / {demoStatus.counts.notifications}
+                </div>
+              </div>
+              <div>
+                <div className="text-df-muted">Last Seed Date</div>
+                <div className="mt-1 font-medium">
+                  {demoStatus.lastSeededAt
+                    ? new Date(demoStatus.lastSeededAt).toLocaleString()
+                    : 'Not seeded'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                loading={demoBusy}
+                onClick={async () => {
+                  setDemoBusy(true);
+                  setDemoError('');
+                  try {
+                    const res = await apiFetch<DemoStatus & { alreadySeeded?: boolean }>(
+                      '/demo/seed',
+                      { method: 'POST' },
+                    );
+                    setDemoStatus(res);
+                    success(
+                      res.alreadySeeded
+                        ? 'Demo data is already seeded (no duplicates created).'
+                        : 'Demo data seeded successfully!',
+                    );
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : 'Failed to seed demo data';
+                    setDemoError(msg);
+                    showToastError(msg);
+                  } finally {
+                    setDemoBusy(false);
+                  }
+                }}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Seed Demo Data</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={demoBusy}
+                onClick={async () => {
+                  setDemoBusy(true);
+                  setDemoError('');
+                  try {
+                    const res = await apiFetch<DemoStatus>('/demo/regenerate', {
+                      method: 'POST',
+                    });
+                    setDemoStatus(res);
+                    success('Demo data regenerated cleanly!');
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : 'Failed to regenerate demo data';
+                    setDemoError(msg);
+                    showToastError(msg);
+                  } finally {
+                    setDemoBusy(false);
+                  }
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Regenerate Demo Data</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                disabled={demoBusy || !demoStatus.seeded}
+                onClick={() => setConfirmResetOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reset Demo Data</span>
+              </Button>
+            </div>
+
+            <ConfirmDialog
+              open={confirmResetOpen}
+              onClose={() => setConfirmResetOpen(false)}
+              title="Reset Demo Data?"
+              message="This deletes only records belonging to the isolated demo@dayflow.local workspace. Your real user accounts and data will not be affected."
+              confirmLabel="Reset Demo Data"
+              loading={demoBusy}
+              onConfirm={async () => {
+                setDemoBusy(true);
+                setDemoError('');
+                try {
+                  const res = await apiFetch<DemoStatus>('/demo/reset', { method: 'POST' });
+                  setDemoStatus(res);
+                  setConfirmResetOpen(false);
+                  success('Demo workspace reset cleanly.');
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : 'Failed to reset demo data';
+                  setDemoError(msg);
+                  showToastError(msg);
+                } finally {
+                  setDemoBusy(false);
+                }
+              }}
+            />
+          </section>
+        )}
       </div>
     </AppShell>
   );

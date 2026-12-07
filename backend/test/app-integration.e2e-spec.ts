@@ -441,5 +441,93 @@ describe('DAYFLOW Real-DB Integration & E2E Journeys (dayflow_test)', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ scheduleStatus: 'CONFIRMED' })
       .expect(200);
+
+    // 9. Daily planner overview & notification snooze flow
+    const planningRes = await request(app.getHttpServer())
+      .get('/api/v1/planning/today')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(Array.isArray(planningRes.body.tomorrowSchedules)).toBe(true);
+    expect(Array.isArray(planningRes.body.upcomingDeadlines)).toBe(true);
+
+    const notif = await prisma.notification.create({
+      data: {
+        userId: userA.body.user.id,
+        notificationType: 'DAILY_PLANNING',
+        title: 'Time to plan tomorrow',
+        body: 'Review today and prepare tomorrow.',
+        scheduledAt: new Date(),
+        status: 'SENT',
+        pushStatus: 'SKIPPED',
+        dedupeKey: `e2e_planning_${Date.now()}`,
+      },
+    });
+
+    const snoozed = await request(app.getHttpServer())
+      .post(`/api/v1/notifications/${notif.id}/snooze`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ minutes: 15 })
+      .expect(201);
+    expect(snoozed.body.status).toBe('PENDING');
+
+    // 10. Demo Mode: seed idempotently, verify dashboard/tasks/calendar/planner, reset without affecting userA
+    const demoLogin = await request(app.getHttpServer())
+      .post('/api/v1/demo/login')
+      .expect(200);
+    expect(demoLogin.body.user.email).toBe('demo@dayflow.local');
+    expect(demoLogin.body.user.displayName).toBe('Alex Morgan');
+    expect(demoLogin.body.user.timezone).toBe('Asia/Colombo');
+    const demoToken = demoLogin.body.accessToken as string;
+
+    // Seed twice -> second call must be idempotent (no duplicate projects/tasks)
+    const firstStatus = await request(app.getHttpServer())
+      .get('/api/v1/demo/me-status')
+      .set('Authorization', `Bearer ${demoToken}`)
+      .expect(200);
+    expect(firstStatus.body.counts.projects).toBe(4);
+    expect(firstStatus.body.counts.tasks).toBe(20);
+    expect(firstStatus.body.counts.schedules).toBe(10);
+    expect(firstStatus.body.counts.notifications).toBe(6);
+
+    const secondSeed = await request(app.getHttpServer())
+      .post('/api/v1/demo/seed')
+      .set('Authorization', `Bearer ${demoToken}`)
+      .expect(200);
+    expect(secondSeed.body.alreadySeeded).toBe(true);
+    expect(secondSeed.body.counts.tasks).toBe(20);
+
+    // Verify dashboard, planner, and non-overlapping calendar schedules
+    const demoDashboard = await request(app.getHttpServer())
+      .get('/api/v1/dashboard')
+      .set('Authorization', `Bearer ${demoToken}`)
+      .expect(200);
+    expect(demoDashboard.body.activeProjects.length).toBeGreaterThanOrEqual(3);
+
+    const demoPlanner = await request(app.getHttpServer())
+      .get('/api/v1/planning/today')
+      .set('Authorization', `Bearer ${demoToken}`)
+      .expect(200);
+    expect(demoPlanner.body.tomorrowSchedules.length).toBeGreaterThanOrEqual(1);
+
+    // Reset demo data and verify userA's real tasks are untouched
+    const resetRes = await request(app.getHttpServer())
+      .post('/api/v1/demo/reset')
+      .set('Authorization', `Bearer ${demoToken}`)
+      .expect(200);
+    expect(resetRes.body.counts.total).toBe(0);
+
+    const userATasks = await request(app.getHttpServer())
+      .get('/api/v1/tasks')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(userATasks.body.items.length).toBeGreaterThanOrEqual(1);
+
+    // Regenerate demo data cleanly
+    const regenRes = await request(app.getHttpServer())
+      .post('/api/v1/demo/regenerate')
+      .set('Authorization', `Bearer ${demoToken}`)
+      .expect(200);
+    expect(regenRes.body.counts.projects).toBe(4);
+    expect(regenRes.body.counts.tasks).toBe(20);
   });
 });

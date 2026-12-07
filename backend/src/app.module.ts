@@ -7,6 +7,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DemoModule } from './demo/demo.module';
 import { FocusModule } from './focus/focus.module';
 import { GoalsModule } from './goals/goals.module';
 import { HabitsModule } from './habits/habits.module';
@@ -42,6 +43,7 @@ import { UsersModule } from './users/users.module';
     ProjectsModule,
     AnalyticsModule,
     DashboardModule,
+    DemoModule,
     NotesModule,
     NotificationsModule,
   ],

@@ -26,7 +26,8 @@ function evaluatePasswordStrength(pw: string) {
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, loading, login, register } = useAuth();
+  const { user, loading, login, loginDemo, register } = useAuth();
+  const [demoEnabled, setDemoEnabled] = useState(false);
 
   useEffect(() => {
     router.prefetch('/dashboard');
@@ -56,6 +57,13 @@ export default function LoginPage() {
     if (typeof window !== 'undefined' && window.location.search.includes('expired=1')) {
       setInfo('Your session has expired. Please sign in again.');
     }
+    Promise.resolve(apiFetch<{ enabled: boolean }>('/demo/status', {}, false))
+      .then((res) => {
+        if (res?.enabled) setDemoEnabled(true);
+      })
+      .catch(() => {
+        // Demo endpoint disabled or unavailable
+      });
   }, []);
 
   const switchMode = (nextMode: AuthMode) => {
@@ -406,6 +414,36 @@ export default function LoginPage() {
                       : 'Send Verification Token'}
           </Button>
         </form>
+
+        {mode === 'login' && demoEnabled && (
+          <div className="mt-4 border-t border-df-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full"
+              disabled={submitting}
+              onClick={async () => {
+                setError('');
+                setInfo('');
+                setSubmitting(true);
+                try {
+                  await loginDemo();
+                  router.replace('/dashboard');
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Demo login failed');
+                } finally {
+                  setSubmitting(false);
+                }
+              }}
+            >
+              Try Demo Workspace (Alex Morgan)
+            </Button>
+            <p className="mt-1.5 text-center text-[11px] text-df-muted">
+              Development-only isolated demo account (<span className="font-mono">demo@dayflow.local</span>)
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

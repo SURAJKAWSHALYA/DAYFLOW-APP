@@ -43,60 +43,91 @@ export class PlanningService {
   async getTodayOverview(userId: string, timezone: string) {
     const todayLocal = toLocalDateString(new Date(), timezone);
     const tomorrowLocal = addDaysToDateString(todayLocal, 1);
+    const weekLaterLocal = addDaysToDateString(todayLocal, 7);
     const { startUtc, endUtc } = getLocalDayBoundsUtc(todayLocal, timezone);
+    const tomorrowBounds = getLocalDayBoundsUtc(tomorrowLocal, timezone);
+    const weekEndUtc = getLocalDayBoundsUtc(weekLaterLocal, timezone).endUtc;
 
-    const [todaySchedules, dueTodayTasks, overdueTasks, focusSessions, backlogTasks, existingReview] =
-      await Promise.all([
-        this.prisma.taskSchedule.findMany({
-          where: {
+    const [
+      todaySchedules,
+      dueTodayTasks,
+      overdueTasks,
+      focusSessions,
+      backlogTasks,
+      existingReview,
+      tomorrowSchedules,
+      upcomingDeadlines,
+    ] = await Promise.all([
+      this.prisma.taskSchedule.findMany({
+        where: {
+          userId,
+          scheduleStatus: { not: PrismaScheduleStatus.CANCELLED },
+          startAt: { gte: startUtc, lte: endUtc },
+        },
+        include: { task: true },
+      }),
+      this.prisma.task.findMany({
+        where: {
+          userId,
+          deletedAt: null,
+          dueAt: { gte: startUtc, lte: endUtc },
+        },
+      }),
+      this.prisma.task.findMany({
+        where: {
+          userId,
+          deletedAt: null,
+          dueAt: { lt: startUtc },
+          status: { notIn: [PrismaTaskStatus.COMPLETED, PrismaTaskStatus.CANCELLED] },
+        },
+        orderBy: { dueAt: 'asc' },
+      }),
+      this.prisma.focusSession.findMany({
+        where: {
+          userId,
+          status: 'COMPLETED',
+          sessionType: { not: 'BREAK' as never },
+          startedAt: { gte: startUtc, lte: endUtc },
+        },
+      }),
+      this.prisma.task.findMany({
+        where: {
+          userId,
+          deletedAt: null,
+          parentTaskId: null,
+          status: { in: [PrismaTaskStatus.PENDING, PrismaTaskStatus.DEFERRED] },
+        },
+        orderBy: [{ priority: 'asc' }, { dueAt: 'asc' }],
+        take: 50,
+      }),
+      this.prisma.dailyReview.findUnique({
+        where: {
+          userId_reviewDate: {
             userId,
-            scheduleStatus: { not: PrismaScheduleStatus.CANCELLED },
-            startAt: { gte: startUtc, lte: endUtc },
+            reviewDate: new Date(todayLocal),
           },
-          include: { task: true },
-        }),
-        this.prisma.task.findMany({
-          where: {
-            userId,
-            deletedAt: null,
-            dueAt: { gte: startUtc, lte: endUtc },
-          },
-        }),
-        this.prisma.task.findMany({
-          where: {
-            userId,
-            deletedAt: null,
-            dueAt: { lt: startUtc },
-            status: { notIn: [PrismaTaskStatus.COMPLETED, PrismaTaskStatus.CANCELLED] },
-          },
-          orderBy: { dueAt: 'asc' },
-        }),
-        this.prisma.focusSession.findMany({
-          where: {
-            userId,
-            status: 'COMPLETED',
-            startedAt: { gte: startUtc, lte: endUtc },
-          },
-        }),
-        this.prisma.task.findMany({
-          where: {
-            userId,
-            deletedAt: null,
-            parentTaskId: null,
-            status: { in: [PrismaTaskStatus.PENDING, PrismaTaskStatus.DEFERRED] },
-          },
-          orderBy: [{ priority: 'asc' }, { dueAt: 'asc' }],
-          take: 50,
-        }),
-        this.prisma.dailyReview.findUnique({
-          where: {
-            userId_reviewDate: {
-              userId,
-              reviewDate: new Date(todayLocal),
-            },
-          },
-        }),
-      ]);
+        },
+      }),
+      this.prisma.taskSchedule.findMany({
+        where: {
+          userId,
+          scheduleStatus: { not: PrismaScheduleStatus.CANCELLED },
+          startAt: { gte: tomorrowBounds.startUtc, lte: tomorrowBounds.endUtc },
+        },
+        include: { task: { select: { id: true, title: true, priority: true } } },
+        orderBy: { startAt: 'asc' },
+      }),
+      this.prisma.task.findMany({
+        where: {
+          userId,
+          deletedAt: null,
+          dueAt: { gte: tomorrowBounds.startUtc, lte: weekEndUtc },
+          status: { notIn: [PrismaTaskStatus.COMPLETED, PrismaTaskStatus.CANCELLED] },
+        },
+        orderBy: { dueAt: 'asc' },
+        take: 10,
+      }),
+    ]);
 
     // Deduplicate today's tasks across schedules and dueTodayTasks
     const taskMap = new Map<string, (typeof dueTodayTasks)[number]>();
@@ -129,6 +160,8 @@ export class PlanningService {
       unfinishedToday,
       overdueTasks,
       backlogTasks,
+      tomorrowSchedules,
+      upcomingDeadlines,
       existingReview,
     };
   }
