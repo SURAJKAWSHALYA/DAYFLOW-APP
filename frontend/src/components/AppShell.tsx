@@ -27,6 +27,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { apiFetch } from '@/lib/api';
+import { Button, Dialog, Input, Select, useToast } from '@/components/ui';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -47,6 +48,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { user, loading, logout } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
+  const toast = useToast();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -93,14 +95,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       });
       setQuickTitle('');
       setQuickOpen(false);
+      toast.success('Task created.');
       window.dispatchEvent(new CustomEvent('dayflow:data-changed'));
       router.refresh();
     } catch (err) {
-      setQuickError(err instanceof Error ? err.message : 'Failed to create task');
+      const msg = err instanceof Error ? err.message : 'Failed to create task';
+      setQuickError(msg);
+      toast.error(msg);
     } finally {
       setQuickSaving(false);
     }
   };
+
+  const isNavActive = (href: string) =>
+    pathname === href || pathname.startsWith(`${href}/`);
 
   const handleToggleTheme = () => {
     const nextTheme = resolvedTheme === 'dark' ? 'LIGHT' : 'DARK';
@@ -153,11 +161,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <p className="truncate text-xs text-df-muted">{user.timezone}</p>
             </div>
             <button
-              onClick={() => logout().then(() => router.push('/login'))}
+              onClick={() => logout().then(() => router.replace('/login'))}
               title="Logout"
-              className="rounded-lg p-2 text-df-muted hover:bg-df-card hover:text-df-error"
+              aria-label="Logout"
+              className="rounded-lg p-2 text-df-muted transition-colors hover:bg-df-hover hover:text-df-error"
             >
-              <LogOut className="h-4 w-4" />
+              <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -173,14 +182,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <aside className="relative z-10 flex w-64 flex-col bg-df-sidebar p-4">
             <div className="mb-4 flex items-center justify-between">
               <span className="text-lg font-bold">DAYFLOW</span>
-              <button onClick={() => setMobileOpen(false)}>
-                <X className="h-5 w-5" />
+              <button
+                type="button"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileOpen(false)}
+                className="rounded-lg p-1.5 text-df-muted hover:bg-df-hover hover:text-df-text"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
             <nav className="flex-1 space-y-1 overflow-y-auto">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
-                const active = pathname === item.href;
+                const active = isNavActive(item.href);
                 return (
                   <Link
                     key={item.href}
@@ -247,10 +261,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/settings#notifications"
-              className="relative rounded-lg border border-df-border p-2 text-df-muted hover:text-df-text"
+              aria-label="Notifications"
+              className="relative rounded-lg border border-df-border p-2 text-df-muted transition-colors hover:bg-df-hover hover:text-df-text"
               title="Notifications"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-4 w-4" aria-hidden="true" />
               {unreadCount > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-df-error text-[10px] font-bold text-white">
                   {unreadCount > 9 ? '9+' : unreadCount}
@@ -289,74 +304,59 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
 
-      {/* Quick Add Modal */}
-      {quickOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-xl border border-df-border bg-df-card p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Quick Add Task</h2>
-              <button onClick={() => setQuickOpen(false)} className="text-df-muted hover:text-df-text">
-                <X className="h-5 w-5" />
-              </button>
+      <Dialog
+        open={quickOpen}
+        onClose={() => setQuickOpen(false)}
+        title="Quick Add Task"
+        description="Capture a task without leaving your current view."
+      >
+        <form onSubmit={handleQuickAdd} className="space-y-4">
+          {quickError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-df-error/40 bg-df-error/10 p-2.5 text-xs text-df-error"
+            >
+              {quickError}
             </div>
-            <form onSubmit={handleQuickAdd} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-df-muted">Task Title</label>
-                <input
-                  type="text"
-                  required
-                  value={quickTitle}
-                  onChange={(e) => setQuickTitle(e.target.value)}
-                  placeholder="What needs to be done?"
-                  className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm focus:border-df-primary focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-df-muted">Priority</label>
-                  <select
-                    value={quickPriority}
-                    onChange={(e) => setQuickPriority(e.target.value)}
-                    className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
-                  >
-                    <option value="CRITICAL">Critical</option>
-                    <option value="HIGH">High</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="LOW">Low</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-df-muted">Est. Minutes</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={480}
-                    value={quickMinutes}
-                    onChange={(e) => setQuickMinutes(e.target.value)}
-                    className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setQuickOpen(false)}
-                  className="rounded-lg border border-df-border px-4 py-2 text-sm text-df-muted hover:text-df-text"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={quickSaving}
-                  className="rounded-lg bg-df-primary px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
-                >
-                  {quickSaving ? 'Saving...' : 'Create Task'}
-                </button>
-              </div>
-            </form>
+          )}
+          <Input
+            label="Task Title"
+            type="text"
+            required
+            value={quickTitle}
+            onChange={(e) => setQuickTitle(e.target.value)}
+            placeholder="What needs to be done?"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Select
+              label="Priority"
+              value={quickPriority}
+              onChange={(e) => setQuickPriority(e.target.value)}
+            >
+              <option value="CRITICAL">Critical</option>
+              <option value="HIGH">High</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="LOW">Low</option>
+            </Select>
+            <Input
+              label="Est. Minutes"
+              type="number"
+              min={5}
+              max={480}
+              value={quickMinutes}
+              onChange={(e) => setQuickMinutes(e.target.value)}
+            />
           </div>
-        </div>
-      )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setQuickOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={quickSaving}>
+              {quickSaving ? 'Saving...' : 'Create Task'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

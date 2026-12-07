@@ -66,3 +66,16 @@ export class ResetPasswordDto {
   @MaxLength(128)
   newPassword!: string;
 }
+
+export class RequestVerificationDto {
+  @ApiProperty({ example: 'user@dayflow.app' })
+  @IsEmail()
+  email!: string;
+}
+
+export class VerifyEmailDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(10)
+  token!: string;
+}

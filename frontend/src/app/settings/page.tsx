@@ -1,15 +1,16 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Bell, Download, Save } from 'lucide-react';
+import { Bell, Download, Save, ShieldCheck } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
+import { Button, Input } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { detectBrowserTimeZone, isValidIanaTimeZone } from '@/lib/date-utils';
 import { ThemeMode, useTheme } from '@/lib/theme-context';
 
 export default function SettingsPage() {
-  const { user, refreshUser } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { theme, setTheme } = useTheme();
   const [displayName, setDisplayName] = useState('');
   const [timezone, setTimezone] = useState(() => detectBrowserTimeZone());
@@ -32,6 +33,10 @@ export default function SettingsPage() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [pushStatus, setPushStatus] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -190,6 +195,35 @@ export default function SettingsPage() {
     }
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSaved('');
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('New passwords do not match.');
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      await apiFetch('/users/me/password', {
+        method: 'PATCH',
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setSaved('Password changed successfully.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to change password.');
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   return (
     <AppShell>
       <div className="max-w-3xl space-y-6">
@@ -305,7 +339,7 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div id="notifications" className="space-y-3 border-t border-df-border pt-5">
+          <div id="notifications" className="scroll-mt-20 space-y-3 border-t border-df-border pt-5">
             <h2 className="text-base font-semibold">Notifications & Daily Planning</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="flex items-center gap-2 text-sm">
@@ -425,6 +459,57 @@ export default function SettingsPage() {
             </button>
           </div>
         </form>
+
+        <section
+          aria-label="Security and Session"
+          className="space-y-4 rounded-xl border border-df-border bg-df-card p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-df-primary" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-semibold">Security & Active Session</h2>
+                <p className="text-xs text-df-muted">
+                  Signed in as {user?.email ?? 'unknown'} · Refresh tokens rotate on use.
+                </p>
+              </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => logout()}>
+              Sign Out
+            </Button>
+          </div>
+
+          <form onSubmit={handleChangePassword} className="grid gap-3 border-t border-df-border pt-4 sm:grid-cols-3">
+            <Input
+              label="Current Password"
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+            <Input
+              label="New Password"
+              type="password"
+              required
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+            <Input
+              label="Confirm New Password"
+              type="password"
+              required
+              minLength={8}
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+            />
+            <div className="sm:col-span-3 flex justify-end">
+              <Button type="submit" variant="secondary" size="sm" loading={changingPassword}>
+                Update Password
+              </Button>
+            </div>
+          </form>
+        </section>
       </div>
     </AppShell>
   );

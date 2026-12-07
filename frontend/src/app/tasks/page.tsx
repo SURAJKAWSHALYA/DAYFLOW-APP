@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
+import { Button, ConfirmDialog, ErrorState, PageHeader, useToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 
 interface Category {
@@ -34,6 +35,7 @@ interface TaskItem {
 }
 
 export default function TasksPage() {
+  const toast = useToast();
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
@@ -42,6 +44,8 @@ export default function TasksPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Create form
   const [showCreate, setShowCreate] = useState(false);
@@ -80,6 +84,12 @@ export default function TasksPage() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const onChanged = () => loadData();
+    window.addEventListener('dayflow:data-changed', onChanged);
+    return () => window.removeEventListener('dayflow:data-changed', onChanged);
+  }, [loadData]);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -116,21 +126,42 @@ export default function TasksPage() {
   const handleComplete = async (id: string) => {
     try {
       await apiFetch(`/tasks/${id}/complete`, { method: 'POST', body: JSON.stringify({}) });
+      toast.success('Task completed.');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not complete task');
+      const msg = err instanceof Error ? err.message : 'Could not complete task';
+      setError(msg);
+      toast.error(msg);
     }
   };
 
   const handleReopen = async (id: string) => {
-    await apiFetch(`/tasks/${id}/reopen`, { method: 'POST' });
-    await loadData();
+    try {
+      await apiFetch(`/tasks/${id}/reopen`, { method: 'POST' });
+      toast.success('Task reopened.');
+      await loadData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not reopen task';
+      setError(msg);
+      toast.error(msg);
+    }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Delete this task?')) return;
-    await apiFetch(`/tasks/${id}`, { method: 'DELETE' });
-    await loadData();
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetId) return;
+    setDeleting(true);
+    try {
+      await apiFetch(`/tasks/${deleteTargetId}`, { method: 'DELETE' });
+      setDeleteTargetId(null);
+      toast.success('Task deleted.');
+      await loadData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not delete task';
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const priorityBadge = (p: string) => {
@@ -143,27 +174,18 @@ export default function TasksPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">My Tasks</h1>
-            <p className="text-sm text-df-muted">
-              Organize priorities, categories, deadlines, and recurring responsibilities.
-            </p>
-          </div>
-          <button
-            onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-lg bg-df-primary px-4 py-2 text-sm font-medium text-white hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Task</span>
-          </button>
-        </div>
+        <PageHeader
+          title="My Tasks"
+          description="Organize priorities, categories, deadlines, and recurring responsibilities."
+          actions={
+            <Button onClick={() => setShowCreate((v) => !v)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>New Task</span>
+            </Button>
+          }
+        />
 
-        {error && (
-          <div className="rounded-xl border border-df-error/40 bg-df-error/10 p-3 text-sm text-df-error">
-            {error}
-          </div>
-        )}
+        {error && <ErrorState message={error} onRetry={loadData} />}
 
         {showCreate && (
           <form
@@ -400,18 +422,20 @@ export default function TasksPage() {
                     {isDone && (
                       <button
                         onClick={() => handleReopen(t.id)}
-                        className="rounded-lg border border-df-border p-2 text-df-muted hover:text-df-text"
+                        aria-label="Reopen task"
+                        className="rounded-lg border border-df-border p-2 text-df-muted transition-colors hover:bg-df-hover hover:text-df-text"
                         title="Reopen"
                       >
-                        <RotateCcw className="h-4 w-4" />
+                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
                     <button
-                      onClick={() => handleDelete(t.id)}
-                      className="rounded-lg border border-df-border p-2 text-df-muted hover:text-df-error"
+                      onClick={() => setDeleteTargetId(t.id)}
+                      aria-label="Delete task"
+                      className="rounded-lg border border-df-border p-2 text-df-muted transition-colors hover:bg-df-hover hover:text-df-error"
                       title="Delete"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -420,6 +444,16 @@ export default function TasksPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTargetId)}
+        onClose={() => setDeleteTargetId(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Task"
+        message="Are you sure you want to delete this task and its subtasks?"
+        confirmLabel="Delete"
+        loading={deleting}
+      />
     </AppShell>
   );
 }

@@ -218,6 +218,98 @@ export class AuthService {
     return { success: true };
   }
 
+  async requestEmailVerification(emailRaw: string) {
+    const email = emailRaw.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return { message: 'If an account exists, a verification link has been prepared.' };
+    }
+
+    const token = await this.jwtService.signAsync(
+      { sub: user.id, email: user.email, purpose: 'email_verify' },
+      { secret: this.getRequiredSecret('JWT_ACCESS_SECRET'), expiresIn: '24h' },
+    );
+
+    const allowDevToken =
+      this.configService.get<string>('NODE_ENV') === 'development' &&
+      this.configService.get<string>('ENABLE_DEV_RESET_TOKEN') === 'true';
+
+    return {
+      message: 'If an account exists, a verification link has been prepared.',
+      ...(allowDevToken ? { devVerificationToken: token } : {}),
+    };
+  }
+
+  async verifyEmail(token: string) {
+    try {
+      const payload = await this.jwtService.verifyAsync<{
+        sub: string;
+        email: string;
+        purpose?: string;
+      }>(token, { secret: this.getRequiredSecret('JWT_ACCESS_SECRET') });
+
+      if (payload.purpose !== 'email_verify') {
+        throw new BadRequestException('Invalid verification token');
+      }
+
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { id: true, email: true },
+      });
+      if (!user || user.email !== payload.email) {
+        throw new BadRequestException('Invalid verification token');
+      }
+
+      return { verified: true, email: user.email };
+    } catch {
+      throw new BadRequestException('Invalid or expired verification token');
+    }
+  }
+
+  async getSessionInfo(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        timezone: true,
+        refreshTokenHash: true,
+        updatedAt: true,
+      },
+    });
+    if (!user) {
+      throw new UnauthorizedException('User session not found');
+    }
+    return {
+      userId: user.id,
+      email: user.email,
+      timezone: user.timezone,
+      hasActiveRefreshSession: Boolean(user.refreshTokenHash),
+      accessTokenExpiresIn:
+        this.configService.get<string>('JWT_ACCESS_EXPIRES_IN') || '15m',
+      refreshTokenExpiresIn:
+        this.configService.get<string>('JWT_REFRESH_EXPIRES_IN') || '7d',
+      lastUpdatedAt: user.updatedAt,
+    };
+  }
+
+  getOAuthProviders() {
+    const providers: Array<{ id: string; name: string }> = [];
+    if (
+      this.configService.get<string>('GOOGLE_CLIENT_ID') &&
+      this.configService.get<string>('GOOGLE_CLIENT_SECRET')
+    ) {
+      providers.push({ id: 'google', name: 'Google' });
+    }
+    if (
+      this.configService.get<string>('GITHUB_CLIENT_ID') &&
+      this.configService.get<string>('GITHUB_CLIENT_SECRET')
+    ) {
+      providers.push({ id: 'github', name: 'GitHub' });
+    }
+    return { providers };
+  }
+
   private hashRefreshToken(token: string): string {
     return crypto.createHash('sha256').update(token).digest('hex');
   }

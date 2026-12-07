@@ -127,6 +127,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
+  useEffect(() => {
+    const onExpired = () => {
+      clearTokens();
+      setUser(null);
+      setLoading(false);
+    };
+    window.addEventListener('dayflow:session-expired', onExpired);
+    return () => window.removeEventListener('dayflow:session-expired', onExpired);
+  }, []);
+
   const login = async (email: string, password: string) => {
     const res = await apiFetch<{
       accessToken: string;

@@ -1,0 +1,89 @@
+name: DAYFLOW CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  backend:
+    name: Backend Typecheck, Unit, Integration & Build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dayflow
+          POSTGRES_PASSWORD: dayflow_password
+          POSTGRES_DB: dayflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate
+      - name: Backend TypeScript typecheck
+        working-directory: backend
+        run: npm run typecheck
+      - name: Backend unit & HTTP tests
+        working-directory: backend
+        run: npx jest --no-cache
+      - name: Deploy migrations to dayflow_test
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://dayflow:dayflow_password@localhost:5432/dayflow_test?schema=public
+        run: npx prisma migrate deploy
+      - name: Backend real-DB integration tests
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql://dayflow:dayflow_password@localhost:5432/dayflow_test?schema=public
+          JWT_ACCESS_SECRET: ci-access-secret-32-chars-minimum
+          JWT_REFRESH_SECRET: ci-refresh-secret-32-chars-minimum
+        run: npm run test:integration
+      - name: Backend production build
+        working-directory: backend
+        run: npm run build
+
+  frontend:
+    name: Frontend Typecheck, Lint, Component Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Frontend TypeScript typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Frontend lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Frontend component & unit tests
+        working-directory: frontend
+        run: npm test
+      - name: Frontend production build
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+          NEXT_PUBLIC_APP_NAME: DAYFLOW
+        run: npm run build

@@ -25,6 +25,8 @@ declare module 'lucide-react' {
   export const ChevronRight: LucideIcon;
   export const Clock: LucideIcon;
   export const Download: LucideIcon;
+  export const Eye: LucideIcon;
+  export const EyeOff: LucideIcon;
   export const Flame: LucideIcon;
   export const FolderKanban: LucideIcon;
   export const LayoutDashboard: LucideIcon;
@@ -40,6 +42,7 @@ declare module 'lucide-react' {
   export const Save: LucideIcon;
   export const Search: LucideIcon;
   export const Settings: LucideIcon;
+  export const ShieldCheck: LucideIcon;
   export const Sparkles: LucideIcon;
   export const Square: LucideIcon;
   export const Sun: LucideIcon;

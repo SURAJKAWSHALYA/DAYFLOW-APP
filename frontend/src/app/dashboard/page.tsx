@@ -15,6 +15,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
+import { ErrorState, LoadingSkeleton, useToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
@@ -70,12 +71,14 @@ interface DashboardData {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
   const loadDashboard = async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await apiFetch<DashboardData>('/dashboard');
       setData(res);
@@ -88,14 +91,22 @@ export default function DashboardPage() {
 
   useEffect(() => {
     loadDashboard();
+    const onChanged = () => loadDashboard();
+    window.addEventListener('dayflow:data-changed', onChanged);
+    return () => window.removeEventListener('dayflow:data-changed', onChanged);
   }, []);
 
   const handleHabitCheckIn = async (habitId: string) => {
-    await apiFetch(`/habits/${habitId}/check-in`, {
-      method: 'POST',
-      body: JSON.stringify({ status: 'COMPLETED' }),
-    });
-    await loadDashboard();
+    try {
+      await apiFetch(`/habits/${habitId}/check-in`, {
+        method: 'POST',
+        body: JSON.stringify({ status: 'COMPLETED' }),
+      });
+      toast.success('Habit checked in.');
+      await loadDashboard();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to check in habit');
+    }
   };
 
   return (
@@ -119,17 +130,16 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        {error && (
-          <div className="rounded-xl border border-df-error/40 bg-df-error/10 p-4 text-sm text-df-error">
-            {error}
-          </div>
-        )}
+        {error && <ErrorState message={error} onRetry={loadDashboard} />}
 
         {loading && !data ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-28 animate-pulse rounded-xl border border-df-border bg-df-card" />
-            ))}
+          <div className="space-y-6">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-28 animate-pulse rounded-xl border border-df-border bg-df-card" />
+              ))}
+            </div>
+            <LoadingSkeleton rows={3} />
           </div>
         ) : data ? (
           <>
@@ -317,7 +327,14 @@ export default function DashboardPage() {
                             <span>{g.title}</span>
                             <span>{g.progressPercentage}%</span>
                           </div>
-                          <div className="h-2 overflow-hidden rounded-full bg-df-bg">
+                          <div
+                            role="progressbar"
+                            aria-label={`${g.title} progress`}
+                            aria-valuenow={g.progressPercentage}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            className="h-2 overflow-hidden rounded-full bg-df-bg"
+                          >
                             <div
                               className="h-full bg-df-primary transition-all"
                               style={{ width: `${g.progressPercentage}%` }}

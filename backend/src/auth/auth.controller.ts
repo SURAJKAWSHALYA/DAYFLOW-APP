@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
@@ -8,7 +8,9 @@ import {
   LoginDto,
   RefreshTokenDto,
   RegisterDto,
+  RequestVerificationDto,
   ResetPasswordDto,
+  VerifyEmailDto,
 } from './auth.dto';
 import { AuthService } from './auth.service';
 
@@ -63,5 +65,35 @@ export class AuthController {
   @ApiOperation({ summary: 'Reset password using reset token' })
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authService.resetPassword(dto);
+  }
+
+  @Post('request-verification')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Request an email verification token' })
+  requestVerification(@Body() dto: RequestVerificationDto) {
+    return this.authService.requestEmailVerification(dto.email);
+  }
+
+  @Post('verify-email')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify email address using signed verification token' })
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.authService.verifyEmail(dto.token);
+  }
+
+  @Get('session')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get current authenticated session metadata' })
+  getSession(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.getSessionInfo(user.userId);
+  }
+
+  @Get('providers')
+  @ApiOperation({ summary: 'List configured external OAuth login providers' })
+  getProviders() {
+    return this.authService.getOAuthProviders();
   }
 }

@@ -88,6 +88,10 @@ export async function apiFetch<T>(
     if (newToken) {
       return apiFetch<T>(path, options, false);
     }
+    if (typeof window !== 'undefined' && token) {
+      clearTokens();
+      window.dispatchEvent(new CustomEvent('dayflow:session-expired'));
+    }
   }
 
   const text = await res.text();
