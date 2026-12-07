@@ -11,6 +11,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -255,4 +256,16 @@ export class ListTasksQueryDto {
   @Max(100)
   @Type(() => Number)
   limit?: number;
+
+  @IsOptional()
+  @IsEnum(PlanningTier)
+  planningTier?: PlanningTier;
+
+  @IsOptional()
+  @IsIn(['dueAt', 'priority', 'createdAt', 'title'])
+  sortBy?: 'dueAt' | 'priority' | 'createdAt' | 'title';
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc';
 }

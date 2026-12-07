@@ -30,9 +30,9 @@ export class SchedulesController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Schedule a task time block with conflict detection' })
+  @ApiOperation({ summary: 'Schedule a task time block (or recurring series) with conflict detection' })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateScheduleDto) {
-    return this.schedulesService.create(user.userId, dto);
+    return this.schedulesService.create(user.userId, dto, user.timezone);
   }
 
   @Patch(':id')

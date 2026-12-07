@@ -1,6 +1,16 @@
-import { ScheduleStatus } from '../shared';
+import { RecurrenceFrequency, ScheduleStatus } from '../shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsDateString, IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+} from 'class-validator';
 
 export class CreateScheduleDto {
   @ApiProperty()
@@ -19,6 +29,24 @@ export class CreateScheduleDto {
   @IsOptional()
   @IsBoolean()
   allowOverlap?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  remindAt?: string;
+
+  @ApiPropertyOptional({ enum: RecurrenceFrequency })
+  @IsOptional()
+  @IsEnum(RecurrenceFrequency)
+  repeatFrequency?: RecurrenceFrequency;
+
+  @ApiPropertyOptional({ minimum: 2, maximum: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2)
+  @Max(30)
+  repeatCount?: number;
 }
 
 export class UpdateScheduleDto {
@@ -41,6 +69,11 @@ export class UpdateScheduleDto {
   @IsOptional()
   @IsBoolean()
   allowOverlap?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  remindAt?: string;
 }
 
 export class ScheduleRangeQueryDto {

@@ -383,5 +383,63 @@ describe('DAYFLOW Real-DB Integration & E2E Journeys (dayflow_test)', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .expect(200);
     expect(exported.body.user.email).toBe('journey_a@dayflow.test');
+
+    // 8. Subtasks progress, sorting, recurring schedule series & PATCH /schedules/:id
+    const parentTask = await request(app.getHttpServer())
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ title: 'AAA Parent', priority: 'HIGH', estimatedMinutes: 60 })
+      .expect(201);
+
+    const sub1 = await request(app.getHttpServer())
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ title: 'Sub 1', parentTaskId: parentTask.body.id })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ title: 'Sub 2', parentTaskId: parentTask.body.id })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/tasks/${sub1.body.id}/complete`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({})
+      .expect(200);
+
+    const sortedList = await request(app.getHttpServer())
+      .get('/api/v1/tasks?sortBy=title&sortOrder=asc')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    const parentInList = sortedList.body.items.find(
+      (t: { id: string }) => t.id === parentTask.body.id,
+    );
+    expect(parentInList.subtaskStats).toEqual({
+      total: 2,
+      completed: 1,
+      progressPercentage: 50,
+    });
+
+    const seriesRes = await request(app.getHttpServer())
+      .post('/api/v1/schedules')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        taskId: parentTask.body.id,
+        startAt: '2026-12-15T14:00:00.000Z',
+        endAt: '2026-12-15T15:00:00.000Z',
+        remindAt: '2026-12-15T13:45:00.000Z',
+        repeatFrequency: 'WEEKLY',
+        repeatCount: 2,
+      })
+      .expect(201);
+    expect(seriesRes.body.createdSeriesCount).toBe(2);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/schedules/${seriesRes.body.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ scheduleStatus: 'CONFIRMED' })
+      .expect(200);
   });
 });

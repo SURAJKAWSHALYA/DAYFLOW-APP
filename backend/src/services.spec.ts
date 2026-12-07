@@ -74,6 +74,7 @@ describe('DAYFLOW Service Business Rules & Isolation', () => {
           findFirst: jest.fn().mockResolvedValue({ id: 't2', userId: 'u1', status: TaskStatus.PENDING }),
         },
         taskSchedule: {
+          findFirst: jest.fn().mockResolvedValue(null),
           findMany: jest.fn().mockResolvedValue([
             {
               id: 's1',

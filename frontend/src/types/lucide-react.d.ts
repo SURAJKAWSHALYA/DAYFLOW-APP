@@ -36,8 +36,10 @@ declare module 'lucide-react' {
   export const Moon: LucideIcon;
   export const NotebookPen: LucideIcon;
   export const Pause: LucideIcon;
+  export const Pencil: LucideIcon;
   export const Play: LucideIcon;
   export const Plus: LucideIcon;
+  export const Repeat: LucideIcon;
   export const RotateCcw: LucideIcon;
   export const Save: LucideIcon;
   export const Search: LucideIcon;

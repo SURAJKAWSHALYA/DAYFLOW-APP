@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -11,10 +12,7 @@ import {
 } from '@prisma/client';
 import { PlanningTier, TaskPriority, TaskStatus } from '../shared';
 import { computeCompletionMetrics } from '../common/domain/analytics-logic.util';
-import {
-  findConflictingBlocks,
-  generateRealisticSchedule,
-} from '../common/domain/scheduling-logic.util';
+import { generateRealisticSchedule } from '../common/domain/scheduling-logic.util';
 import { isValidTaskTransition } from '../common/domain/task-logic.util';
 import {
   addDaysToDateString,
@@ -23,6 +21,7 @@ import {
   toLocalDateString,
 } from '../common/domain/timezone.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { SchedulesService } from '../schedules/schedules.service';
 import {
   ConfirmPlanDto,
   HandleUnfinishedDto,
@@ -32,7 +31,14 @@ import {
 
 @Injectable()
 export class PlanningService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly sharedSchedules: SchedulesService;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() schedulesService?: SchedulesService,
+  ) {
+    this.sharedSchedules = schedulesService ?? new SchedulesService(this.prisma);
+  }
 
   async getTodayOverview(userId: string, timezone: string) {
     const todayLocal = toLocalDateString(new Date(), timezone);
@@ -325,80 +331,16 @@ export class PlanningService {
           }
         }
 
-        if (parsedBlocks.length > 0) {
-          const minStart = new Date(Math.min(...parsedBlocks.map((b) => b.startAt.getTime())));
-          const maxEnd = new Date(Math.max(...parsedBlocks.map((b) => b.endAt.getTime())));
-          const existingBlocks = await tx.taskSchedule.findMany({
-            where: {
-              userId,
-              scheduleStatus: { not: PrismaScheduleStatus.CANCELLED },
-              startAt: { lt: maxEnd },
-              endAt: { gt: minStart },
-            },
-            include: { task: { select: { id: true, title: true } } },
-          });
-
-          for (const block of parsedBlocks) {
-            const conflicts = findConflictingBlocks(block.startAt, block.endAt, existingBlocks);
-            if (conflicts.length > 0) {
-              throw new ConflictException({
-                code: 'SCHEDULE_CONFLICT',
-                message: `Time block overlaps with existing scheduled task: ${conflicts[0].task.title}`,
-                conflicts: conflicts.map((c) => ({
-                  scheduleId: c.id,
-                  taskId: c.taskId,
-                  taskTitle: c.task.title,
-                  startAt: c.startAt,
-                  endAt: c.endAt,
-                })),
-              });
-            }
-          }
-        }
-
+        // Delegate schedule creation & conflict validation to the shared SchedulesService
         for (const block of parsedBlocks) {
-          const task = await tx.task.findFirst({
-            where: { id: block.taskId, userId, deletedAt: null },
+          await this.sharedSchedules.createBlockInTx(tx, userId, {
+            taskId: block.taskId,
+            startAt: block.startAt,
+            endAt: block.endAt,
+            scheduleStatus: PrismaScheduleStatus.CONFIRMED,
+            planningTier: block.planningTier,
+            remindAt: block.remindAt ? new Date(block.remindAt) : undefined,
           });
-          if (!task) throw new NotFoundException(`Task ${block.taskId} not found`);
-
-          if (
-            task.status !== PrismaTaskStatus.SCHEDULED &&
-            !isValidTaskTransition(task.status as unknown as TaskStatus, TaskStatus.SCHEDULED)
-          ) {
-            throw new BadRequestException(
-              `Task ${task.id} cannot be scheduled from status ${task.status}`,
-            );
-          }
-
-          await tx.taskSchedule.create({
-            data: {
-              userId,
-              taskId: task.id,
-              startAt: block.startAt,
-              endAt: block.endAt,
-              scheduleStatus: PrismaScheduleStatus.CONFIRMED,
-            },
-          });
-
-          await tx.task.update({
-            where: { id: task.id },
-            data: {
-              status: PrismaTaskStatus.SCHEDULED,
-              ...(block.planningTier && { planningTier: block.planningTier as never }),
-            },
-          });
-
-          if (block.remindAt) {
-            await tx.taskReminder.create({
-              data: {
-                taskId: task.id,
-                remindAt: new Date(block.remindAt),
-                channel: 'BOTH',
-                enabled: true,
-              },
-            });
-          }
         }
 
         const reviewDateObj = new Date(dto.reviewDate);

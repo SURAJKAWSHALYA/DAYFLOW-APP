@@ -29,10 +29,25 @@ import {
 export class TasksService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private withDerivedFields<T extends { dueAt: Date | null; status: string }>(task: T) {
+  private withDerivedFields<
+    T extends {
+      dueAt: Date | null;
+      status: string;
+      subtasks?: Array<{ status: string }>;
+    },
+  >(task: T) {
+    const subtasks = task.subtasks ?? [];
+    const nonCancelledSubs = subtasks.filter((s) => s.status !== TaskStatus.CANCELLED);
+    const completedSubs = nonCancelledSubs.filter((s) => s.status === TaskStatus.COMPLETED).length;
+    const totalSubs = nonCancelledSubs.length;
     return {
       ...task,
       isOverdue: isTaskOverdue(task.dueAt, task.status as TaskStatus),
+      subtaskStats: {
+        total: totalSubs,
+        completed: completedSubs,
+        progressPercentage: totalSubs === 0 ? 0 : Math.round((completedSubs / totalSubs) * 100),
+      },
     };
   }
 
@@ -47,6 +62,7 @@ export class TasksService {
       ...(query.includeSubtasks ? {} : { parentTaskId: null }),
       ...(query.status ? { status: query.status } : {}),
       ...(query.priority ? { priority: query.priority } : {}),
+      ...(query.planningTier ? { planningTier: query.planningTier } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(query.goalId ? { goalId: query.goalId } : {}),
@@ -66,12 +82,19 @@ export class TasksService {
         : {}),
     };
 
+    const sortField = query.sortBy ?? 'dueAt';
+    const sortDir = query.sortOrder ?? 'asc';
+    const orderBy: Prisma.TaskOrderByWithRelationInput[] =
+      sortField === 'createdAt'
+        ? [{ createdAt: query.sortOrder ?? 'desc' }]
+        : [{ [sortField]: sortDir }, { createdAt: 'desc' }];
+
     const [items, total] = await Promise.all([
       this.prisma.task.findMany({
         where,
         skip,
         take: limit,
-        orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }],
+        orderBy,
         include: {
           category: true,
           project: { select: { id: true, name: true } },
