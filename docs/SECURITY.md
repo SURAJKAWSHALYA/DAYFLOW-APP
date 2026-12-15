@@ -1,6 +1,6 @@
 # DAYFLOW — Security Architecture & Controls
 
-**Last Updated:** 2026-12-06  
+**Last Updated:** 2026-12-15  
 **Canonical Directories:** `backend/`, `frontend/`
 
 ---
@@ -50,4 +50,21 @@
 - **Transactions:** `AuthService.register`, `TasksService.create`/`complete`/`softDelete`, `SchedulesService.create`/`update`/`remove` (`Serializable`), `FocusService.startSession`/`completeSession`, and `PlanningService.handleUnfinished`/`confirmPlan` (`Serializable`) execute atomically via `prisma.$transaction`.
 - **File Uploads:** No file-upload endpoints or Multer handlers are currently implemented (`Attachment` is schema-only). When implemented, MIME allowlists, size caps, and user-isolated storage will be required.
 - **Logging:** `AllExceptionsFilter` logs only HTTP method, sanitized path (query string stripped), status code, and safe error message—never headers, passwords, or JWTs.
-- **Migration Risk Note:** No schema changes were applied in Phase 2. Adding recommended composite indexes in a future migration should use non-destructive `CREATE INDEX CONCURRENTLY` or standard `prisma migrate dev` after taking a `pg_dump` backup.
+- **Migration Risk Note:** All schema expansions (`20261207035233_add_ai_assistant`, `20261215145923_add_integrations_center`) were applied via non-destructive Prisma migrations.
+
+---
+
+## 6. AI Assistant & Integration Center Security Controls (Phases 10–11)
+- **AI Assistant Security (`AiModule`):**
+  - Every `/ai/*` endpoint enforces `JwtAuthGuard` and scopes conversations, messages, proposals, and tool audit logs to `@CurrentUser().userId`.
+  - Tool inputs pass strict UUID, ISO date, enum, and length checks (`AiToolsService`), blocking arbitrary SQL queries or code execution.
+  - External/user text is framed as untrusted input; write actions require explicit user approval (`POST /ai/proposals/:id/approve`).
+- **Integration Credential Security (`IntegrationsModule` & `token-crypto.util.ts`):**
+  - OAuth 2.0 Authorization Code flow with **PKCE (`S256`)** and single-use SHA-256 hashed CSRF `state` parameters (`IntegrationOAuthState`).
+  - **AES-256-GCM encryption at rest:** Access tokens, refresh tokens, and PKCE code verifiers are encrypted (`v1:<iv>:<authTag>:<ciphertext>`) using `INTEGRATION_ENCRYPTION_KEY` (mandatory in `production`). Email passwords are never requested or stored.
+  - **Zero Token Leakage:** Serialized API responses (`SanitizedIntegrationConnection`) and logs exclude plaintext and encrypted tokens; OAuth redirects pass only provider keys or sanitized error messages.
+  - **Minimum Privilege & Config Gate:** Unconfigured integrations cannot be authorized; requested scopes are validated against adapter allowlists; remote revocation (`POST /integrations/:provider/revoke`) and disconnection (`DELETE /integrations/:provider`) wipe stored credentials cleanly.
+- **Email Intelligence Prompt-Injection & Zero-Send Isolation (Phase 12):**
+  - All email bodies, HTML, and attachment names are treated strictly as untrusted input. `sanitizeUntrustedEmailText` strips `<script>`, `<style>`, HTML tags, and zero-width characters, detects/neutralizes prompt-injection directives (`injectionFlagged`), and caps payload length.
+  - Push webhooks (`/email-intelligence/webhooks/gmail`, `/email-intelligence/webhooks/outlook`) verify `INTEGRATION_WEBHOOK_SECRET` with `crypto.timingSafeEqual`.
+  - Automated email sending, replying, forwarding, and remote deletion are architecturally omitted and never executed.

@@ -9,9 +9,11 @@ import { AuthModule } from './auth/auth.module';
 import { CategoriesModule } from './categories/categories.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DemoModule } from './demo/demo.module';
+import { EmailIntelligenceModule } from './email-intelligence/email-intelligence.module';
 import { FocusModule } from './focus/focus.module';
 import { GoalsModule } from './goals/goals.module';
 import { HabitsModule } from './habits/habits.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { NotesModule } from './notes/notes.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PlanningModule } from './planning/planning.module';
@@ -41,11 +43,13 @@ import { UsersModule } from './users/users.module';
     PlanningModule,
     FocusModule,
     HabitsModule,
+    IntegrationsModule,
     GoalsModule,
     ProjectsModule,
     AnalyticsModule,
     DashboardModule,
     DemoModule,
+    EmailIntelligenceModule,
     NotesModule,
     NotificationsModule,
   ],

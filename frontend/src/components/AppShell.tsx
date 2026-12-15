@@ -20,6 +20,7 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   Target,
@@ -34,6 +35,7 @@ import { Button, Dialog, Input, Select, useToast } from '@/components/ui';
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/assistant', label: 'AI Assistant', icon: Sparkles },
+  { href: '/email-intelligence', label: 'Email Triage', icon: Search },
   { href: '/tasks', label: 'My Tasks', icon: CheckSquare },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
   { href: '/planner', label: 'Daily Planner', icon: Sparkles },
@@ -43,6 +45,7 @@ const NAV_ITEMS = [
   { href: '/projects', label: 'Projects', icon: FolderKanban },
   { href: '/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/notes', label: 'Notes', icon: NotebookPen },
+  { href: '/integrations', label: 'Integrations', icon: ShieldCheck },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

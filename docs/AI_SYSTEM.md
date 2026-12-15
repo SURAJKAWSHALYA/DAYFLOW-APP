@@ -58,3 +58,15 @@ Configure optional external providers via environment variables (no keys are eve
 - `AI_MODEL`, `AI_BASE_URL`, `AI_TIMEOUT_MS` (default `12000`ms)
 
 On provider timeouts, HTTP `429` rate limits, or upstream errors, `AiProviderService` automatically falls back to `dayflow-local` and records `fallbackUsed: true` and `fallbackReason` in `providerMeta` along with estimated token/cost metadata.
+
+---
+
+## 5. Email Intelligence Extraction & Hybrid Automation (Phase 12)
+
+`EmailIntelligenceModule` (`backend/src/email-intelligence/`) connects to `GMAIL` and `MICROSOFT_OUTLOOK` via `IntegrationsService`:
+- **Incremental Sync & Push:** Tracks per-connection sync cursors (`EmailSyncCursor.historyIdOrDeltaLink` for Gmail `historyId` / Outlook `@odata.deltaLink`) plus authenticated webhook triggers (`/email-intelligence/webhooks/{gmail,outlook}`) and a 10-minute `@Cron` fallback so full inboxes are never scanned repeatedly.
+- **Structured Extraction Without Hallucination (`email-extractor.util.ts`):** Classifies emails (`ASSIGNMENT`, `EXAM`, `LECTURE`, `MEETING`, `DEADLINE`, `SCHEDULE_CHANGE`, `PAYMENT`, `GENERAL`), summarizes content, detects duplicates (`contentHash` + `providerMessageId`), and extracts explicit dates/times/locations/deadlines. Missing or ambiguous dates/times are never invented — commitments are marked `CLARIFICATION_NEEDED` with a user prompt.
+- **Hybrid Automation:**
+  - *Automatic:* categorization, summary generation, duplicate detection, and draft task creation (`autoDraftTasks`).
+  - *Approval Required by Default:* calendar events (`PENDING_APPROVAL`) and resolving ambiguous commitments. Trusted auto-scheduling executes only when users explicitly opt in (`autoCreateTrustedEvents: true`) for matching categories above confidence thresholds.
+  - *Strictly Disabled:* sending, replying, forwarding, or deleting remote emails automatically.

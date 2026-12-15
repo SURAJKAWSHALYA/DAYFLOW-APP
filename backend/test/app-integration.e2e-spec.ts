@@ -581,5 +581,44 @@ describe('DAYFLOW Real-DB Integration & E2E Journeys (dayflow_test)', () => {
     expect(auditLogsRes.body.some((l: { toolName: string }) => l.toolName === 'createTask')).toBe(
       true,
     );
+
+    // 12. Smart Integration Center: catalog verification, unconfigured OAuth rejection & isolation
+    const intList = await request(app.getHttpServer())
+      .get('/api/v1/integrations')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(intList.body.integrations).toHaveLength(4);
+    expect(intList.body.planned.length).toBeGreaterThanOrEqual(4);
+
+    // Unconfigured provider must fail cleanly (not return fake OAuth URL or tokens)
+    const gmailItem = intList.body.integrations.find(
+      (i: { provider: string }) => i.provider === 'GMAIL',
+    );
+    if (!gmailItem.configured) {
+      await request(app.getHttpServer())
+        .post('/api/v1/integrations/GMAIL/authorize')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({})
+        .expect(400);
+    }
+
+    await request(app.getHttpServer())
+      .get('/api/v1/integrations/sync-history')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+
+    // 13. Email Intelligence: dashboard endpoint & webhook auth guard
+    const emailDash = await request(app.getHttpServer())
+      .get('/api/v1/email-intelligence/dashboard')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(emailDash.body.metrics.totalEmails).toBe(0);
+    expect(Array.isArray(emailDash.body.emails)).toBe(true);
+
+    // Unauthenticated webhook without valid secret must fail with 401
+    await request(app.getHttpServer())
+      .post('/api/v1/email-intelligence/webhooks/gmail')
+      .send({ emailAddress: 'victim@dayflow.test' })
+      .expect(401);
   });
 });

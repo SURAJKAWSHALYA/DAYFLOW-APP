@@ -1029,6 +1029,12 @@ export class DemoService {
       if (!demoUser) return;
 
       const uid = demoUser.id;
+      await tx.emailCommitment.deleteMany({ where: { userId: uid } });
+      await tx.emailMessage.deleteMany({ where: { userId: uid } });
+      await tx.emailSyncCursor.deleteMany({ where: { userId: uid } });
+      await tx.integrationSyncLog.deleteMany({ where: { userId: uid } });
+      await tx.integrationOAuthState.deleteMany({ where: { userId: uid } });
+      await tx.integrationConnection.deleteMany({ where: { userId: uid } });
       await tx.aiToolExecutionLog.deleteMany({ where: { userId: uid } });
       await tx.aiActionProposal.deleteMany({ where: { userId: uid } });
       await tx.aiMessage.deleteMany({ where: { userId: uid } });

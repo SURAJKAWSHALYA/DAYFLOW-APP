@@ -153,6 +153,12 @@ model User {
   aiMessages              AiMessage[]
   aiActionProposals       AiActionProposal[]
   aiToolExecutionLogs     AiToolExecutionLog[]
+  integrationConnections  IntegrationConnection[]
+  integrationOAuthStates  IntegrationOAuthState[]
+  integrationSyncLogs     IntegrationSyncLog[]
+  emailSyncCursors        EmailSyncCursor[]
+  emailMessages           EmailMessage[]
+  emailCommitments        EmailCommitment[]
 
   @@map("users")
 }
@@ -657,4 +663,167 @@ model AiToolExecutionLog {
   @@index([userId, createdAt])
   @@index([toolName])
   @@map("ai_tool_execution_logs")
+}
+
+model IntegrationConnection {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  provider              String    @db.VarChar(48)
+  category              String    @db.VarChar(32)
+  status                String    @default("DISCONNECTED") @db.VarChar(32)
+  accountEmail          String?   @map("account_email") @db.VarChar(255)
+  externalAccountId     String?   @map("external_account_id") @db.VarChar(255)
+  encryptedAccessToken  String?   @map("encrypted_access_token") @db.Text
+  encryptedRefreshToken String?   @map("encrypted_refresh_token") @db.Text
+  tokenType             String?   @map("token_type") @db.VarChar(32)
+  tokenExpiresAt        DateTime? @map("token_expires_at") @db.Timestamptz(6)
+  grantedScopes         String[]  @default([]) @map("granted_scopes")
+  requestedScopes       String[]  @default([]) @map("requested_scopes")
+  settingsJson          Json?     @map("settings_json")
+  healthStatus          String    @default("UNKNOWN") @map("health_status") @db.VarChar(24)
+  lastHealthCheckAt     DateTime? @map("last_health_check_at") @db.Timestamptz(6)
+  lastSyncAt            DateTime? @map("last_sync_at") @db.Timestamptz(6)
+  lastError             String?   @map("last_error") @db.Text
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  syncLogs    IntegrationSyncLog[]
+  emailCursor EmailSyncCursor?
+  emails      EmailMessage[]
+
+  @@unique([userId, provider])
+  @@index([userId, status])
+  @@map("integration_connections")
+}
+
+model IntegrationOAuthState {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  provider              String    @db.VarChar(48)
+  stateHash             String    @unique @map("state_hash") @db.VarChar(128)
+  encryptedCodeVerifier String    @map("encrypted_code_verifier") @db.Text
+  redirectUri           String    @map("redirect_uri") @db.VarChar(500)
+  requestedScopes       String[]  @default([]) @map("requested_scopes")
+  expiresAt             DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt            DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, provider])
+  @@index([expiresAt])
+  @@map("integration_oauth_states")
+}
+
+model IntegrationSyncLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  connectionId   String   @map("connection_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  provider       String   @db.VarChar(48)
+  action         String   @db.VarChar(32)
+  status         String   @db.VarChar(24)
+  itemsProcessed Int      @default(0) @map("items_processed")
+  durationMs     Int      @default(0) @map("duration_ms")
+  detailsJson    Json?    @map("details_json")
+  errorMessage   String?  @map("error_message") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId, createdAt])
+  @@index([userId, createdAt])
+  @@map("integration_sync_logs")
+}
+
+model EmailSyncCursor {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @map("user_id") @db.Uuid
+  connectionId         String    @unique @map("connection_id") @db.Uuid
+  provider             String    @db.VarChar(48)
+  historyIdOrDeltaLink String?   @map("history_id_or_delta_link") @db.Text
+  watchResourceId      String?   @map("watch_resource_id") @db.VarChar(255)
+  watchExpiresAt       DateTime? @map("watch_expires_at") @db.Timestamptz(6)
+  lastSyncedAt         DateTime? @map("last_synced_at") @db.Timestamptz(6)
+  automationPrefs      Json?     @map("automation_prefs")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, provider])
+  @@index([watchResourceId])
+  @@map("email_sync_cursors")
+}
+
+model EmailMessage {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  connectionId      String   @map("connection_id") @db.Uuid
+  provider          String   @db.VarChar(48)
+  providerMessageId String   @map("provider_message_id") @db.VarChar(255)
+  threadId          String?  @map("thread_id") @db.VarChar(255)
+  subject           String   @db.VarChar(500)
+  senderName        String?  @map("sender_name") @db.VarChar(200)
+  senderEmail       String   @map("sender_email") @db.VarChar(255)
+  receivedAt        DateTime @map("received_at") @db.Timestamptz(6)
+  snippet           String?  @db.Text
+  sanitizedBody     String   @map("sanitized_body") @db.Text
+  hasAttachments    Boolean  @default(false) @map("has_attachments")
+  attachmentNames   String[] @default([]) @map("attachment_names")
+  category          String   @default("GENERAL") @db.VarChar(40)
+  priority          String   @default("MEDIUM") @db.VarChar(20)
+  isImportant       Boolean  @default(false) @map("is_important")
+  summary           String?  @db.Text
+  contentHash       String   @map("content_hash") @db.VarChar(64)
+  isDuplicate       Boolean  @default(false) @map("is_duplicate")
+  duplicateOfId     String?  @map("duplicate_of_id") @db.Uuid
+  isDeletedRemote   Boolean  @default(false) @map("is_deleted_remote")
+  injectionFlagged  Boolean  @default(false) @map("injection_flagged")
+  processedAt       DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection  IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  commitments EmailCommitment[]
+
+  @@unique([userId, provider, providerMessageId])
+  @@index([userId, category])
+  @@index([userId, isImportant])
+  @@index([userId, contentHash])
+  @@map("email_messages")
+}
+
+model EmailCommitment {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  emailMessageId        String    @map("email_message_id") @db.Uuid
+  kind                  String    @db.VarChar(32)
+  eventTitle            String    @map("event_title") @db.VarChar(255)
+  eventCategory         String    @map("event_category") @db.VarChar(40)
+  localDate             String?   @map("local_date") @db.VarChar(10)
+  startTime             String?   @map("start_time") @db.VarChar(5)
+  endTime               String?   @map("end_time") @db.VarChar(5)
+  timezone              String    @db.VarChar(64)
+  location              String?   @db.VarChar(255)
+  deadlineAt            DateTime? @map("deadline_at") @db.Timestamptz(6)
+  sourceEmailRef        String    @map("source_email_ref") @db.VarChar(300)
+  confidenceScore       Decimal   @map("confidence_score") @db.Decimal(4, 3)
+  needsClarification    Boolean   @default(false) @map("needs_clarification")
+  clarificationQuestion String?   @map("clarification_question") @db.Text
+  actionStatus          String    @default("PENDING_APPROVAL") @map("action_status") @db.VarChar(32)
+  linkedTaskId          String?   @map("linked_task_id") @db.Uuid
+  linkedScheduleId      String?   @map("linked_schedule_id") @db.Uuid
+  errorMessage          String?   @map("error_message") @db.Text
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailMessage EmailMessage @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
+
+  @@index([userId, actionStatus])
+  @@index([emailMessageId])
+  @@map("email_commitments")
 }

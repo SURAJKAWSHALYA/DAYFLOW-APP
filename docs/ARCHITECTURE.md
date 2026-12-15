@@ -1,6 +1,6 @@
 # DAYFLOW — System Architecture
 
-**Last Updated:** 2026-12-06  
+**Last Updated:** 2026-12-15  
 **Canonical Repository:** `D:\PROJECTS\DAYFLOW-APP`
 
 ---
@@ -53,7 +53,10 @@ DAYFLOW uses a **modular three-tier client–API–database architecture**:
 | `projects` | Projects, milestones, and Kanban task grouping | `GET/POST /projects`, `GET/PATCH/DELETE /projects/:id`, `POST /projects/:id/milestones` |
 | `analytics` | Period summaries, 2-query multi-day trends, Life Balance Wheel, Eisenhower Matrix | `GET /analytics/{summary,trends,life-balance}` |
 | `notes` | Quick, journal, academic, and project notes with tag/text search | `GET/POST /notes`, `PATCH/DELETE /notes/:id` |
-| `notifications` | Idempotent `dedupeKey` notifications, minute-by-minute `@Cron`, Web Push (VAPID) | `GET /notifications`, `GET /notifications/vapid-public-key`, `POST /notifications/push-subscribe`, `PATCH /notifications/:id/{read,dismiss}` |
+| `notifications` | Idempotent `dedupeKey` notifications, minute-by-minute `@Cron`, Web Push (VAPID), snooze | `GET /notifications`, `POST /notifications/:id/snooze`, `PATCH /notifications/:id/{read,dismiss}` |
+| `demo` | Isolated development-only demo workspace (`demo@dayflow.local`, production-guarded) | `GET /demo/{status,me-status}`, `POST /demo/{login,seed,reset,regenerate}` |
+| `ai` | Centralized AI Assistant (`AiService`, `AiProviderService`, typed `AiToolsService`, SSE streaming, approval queue) | `GET/POST/DELETE /ai/conversations`, `POST /ai/chat{/stream}`, `POST /ai/proposals/:id/{approve,reject}` |
+| `integrations` | Extensible OAuth 2.0 + PKCE Integration Center (Gmail, Google Calendar, Outlook, M365 Calendar) | `GET /integrations`, `POST /integrations/:provider/{authorize,callback,refresh,health,sync,recover,revoke}`, `PATCH /integrations/:provider/{settings,permissions}`, `DELETE /integrations/:provider` |
 
 ### Pure Domain Layer (`backend/src/common/domain/` & Filters/Interceptors)
 Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
@@ -67,7 +70,7 @@ Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
 
 ## 3. Frontend Architecture (`frontend/src/`)
 
-- **App Router Pages (`src/app/`):** `/`, `/login`, `/dashboard`, `/tasks`, `/calendar`, `/planner`, `/focus`, `/habits`, `/goals`, `/projects`, `/analytics`, `/notes`, `/settings`.
+- **App Router Pages (`src/app/`):** `/`, `/login`, `/dashboard`, `/assistant`, `/tasks`, `/calendar`, `/planner`, `/focus`, `/habits`, `/goals`, `/projects`, `/analytics`, `/notes`, `/integrations`, `/settings`.
 - **State, Date & Networking (`src/lib/`):**
   - `api.ts`: Centralized `apiFetch` with Bearer token injection and single-flight `refreshPromise` deduplication on HTTP `401`.
   - `auth-context.tsx`: `AuthProvider` with `localStorage` user profile hydration (`dayflow_user`), offline/5xx resilience, and browser-detected default timezone.
@@ -77,9 +80,7 @@ Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
 
 ---
 
-## 4. Target Expansion Architecture (AI & Integrations)
+## 4. Phase 10–11 & Extensible Roadmap Architecture
 
-Future commercial capabilities will extend—never replace—this architecture:
-- **Centralized AI Module (`AiModule`):** Single authenticated orchestrator using structured tool/function calling over existing NestJS services (`TasksService`, `SchedulesService`, `PlanningService`, `AnalyticsService`, etc.) with strict `userId` scoping.
-- **Hybrid Automation & Approval Queue:** Low-risk actions (categorization, draft tasks, summaries, conflict alerts) auto-run when opted in; high-risk/irreversible actions (sending emails, deleting/modifying key events, external actions) enter an `AiActionProposal` approval queue.
-- **OAuth Integrations (`IntegrationsModule`):** Encrypted OAuth 2.0 token storage for Gmail/Outlook and Google Calendar, treating all external email/document content as untrusted input with prompt-injection isolation.
+- **Centralized AI Module (`backend/src/ai/`):** Implemented in Phase 10 with persistent `AiConversation`, `AiMessage`, `AiActionProposal`, and `AiToolExecutionLog` models. Uses `AiProviderService` (Gemini, OpenAI-compatible, or local deterministic fallback) and `AiToolsService` delegating strictly to existing NestJS services with explicit preview/approval before write actions execute.
+- **Smart Integration Center (`backend/src/integrations/`):** Implemented in Phase 11 with extensible `IntegrationProviderAdapter` adapters (`GmailProviderAdapter`, `GoogleCalendarProviderAdapter`, `MicrosoftOutlookProviderAdapter`, `MicrosoftCalendarProviderAdapter`) and planned adapter slots for IMAP/SMTP, CalDAV, Cloud Documents, and Communication Services. Persists connections in `IntegrationConnection`, short-lived PKCE/CSRF state in `IntegrationOAuthState`, and execution history in `IntegrationSyncLog` with AES-256-GCM credential encryption at rest (`backend/src/common/crypto/token-crypto.util.ts`).
