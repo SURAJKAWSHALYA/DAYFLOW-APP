@@ -537,6 +537,7 @@ export class IntegrationsService {
       provider: conn.provider,
       accountEmail: conn.accountEmail,
       accessToken,
+      grantedScopes: conn.grantedScopes ?? [],
       settings: (conn.settingsJson as Record<string, unknown> | null) ?? DEFAULT_SETTINGS,
     };
   }

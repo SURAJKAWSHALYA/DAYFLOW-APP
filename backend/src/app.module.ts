@@ -6,6 +6,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AiModule } from './ai/ai.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { AuthModule } from './auth/auth.module';
+import { CalendarSyncModule } from './calendar-sync/calendar-sync.module';
 import { CategoriesModule } from './categories/categories.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DemoModule } from './demo/demo.module';
@@ -40,6 +41,7 @@ import { UsersModule } from './users/users.module';
     CategoriesModule,
     TasksModule,
     SchedulesModule,
+    CalendarSyncModule,
     PlanningModule,
     FocusModule,
     HabitsModule,

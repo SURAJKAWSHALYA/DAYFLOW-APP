@@ -1029,6 +1029,9 @@ export class DemoService {
       if (!demoUser) return;
 
       const uid = demoUser.id;
+      await tx.calendarSyncProposal.deleteMany({ where: { userId: uid } });
+      await tx.externalCalendarEvent.deleteMany({ where: { userId: uid } });
+      await tx.externalCalendarCursor.deleteMany({ where: { userId: uid } });
       await tx.emailCommitment.deleteMany({ where: { userId: uid } });
       await tx.emailMessage.deleteMany({ where: { userId: uid } });
       await tx.emailSyncCursor.deleteMany({ where: { userId: uid } });

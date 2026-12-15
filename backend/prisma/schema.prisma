@@ -159,6 +159,9 @@ model User {
   emailSyncCursors        EmailSyncCursor[]
   emailMessages           EmailMessage[]
   emailCommitments        EmailCommitment[]
+  calendarSyncCursors     ExternalCalendarCursor[]
+  externalCalendarEvents  ExternalCalendarEvent[]
+  calendarSyncProposals   CalendarSyncProposal[]
 
   @@map("users")
 }
@@ -689,8 +692,9 @@ model IntegrationConnection {
 
   user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   syncLogs    IntegrationSyncLog[]
-  emailCursor EmailSyncCursor?
-  emails      EmailMessage[]
+  emailCursor     EmailSyncCursor?
+  emails          EmailMessage[]
+  calendarCursors ExternalCalendarCursor[]
 
   @@unique([userId, provider])
   @@index([userId, status])
@@ -826,4 +830,97 @@ model EmailCommitment {
   @@index([userId, actionStatus])
   @@index([emailMessageId])
   @@map("email_commitments")
+}
+
+model ExternalCalendarCursor {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @map("user_id") @db.Uuid
+  connectionId         String    @map("connection_id") @db.Uuid
+  provider             String    @db.VarChar(48)
+  externalCalendarId   String    @map("external_calendar_id") @db.VarChar(255)
+  calendarName         String    @map("calendar_name") @db.VarChar(200)
+  calendarTimezone     String    @default("UTC") @map("calendar_timezone") @db.VarChar(64)
+  isPrimary            Boolean   @default(false) @map("is_primary")
+  syncEnabled          Boolean   @default(true) @map("sync_enabled")
+  syncTokenOrDeltaLink String?   @map("sync_token_or_delta_link") @db.Text
+  webhookChannelId     String?   @map("webhook_channel_id") @db.VarChar(255)
+  webhookResourceId    String?   @map("webhook_resource_id") @db.VarChar(255)
+  webhookExpiresAt     DateTime? @map("webhook_expires_at") @db.Timestamptz(6)
+  lastSyncedAt         DateTime? @map("last_synced_at") @db.Timestamptz(6)
+  lastError            String?   @map("last_error") @db.Text
+  retryCount           Int       @default(0) @map("retry_count")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection IntegrationConnection   @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  events     ExternalCalendarEvent[]
+
+  @@unique([userId, provider, externalCalendarId])
+  @@index([userId, provider])
+  @@index([webhookChannelId])
+  @@map("external_calendar_cursors")
+}
+
+model ExternalCalendarEvent {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  cursorId              String    @map("cursor_id") @db.Uuid
+  provider              String    @db.VarChar(48)
+  externalCalendarId    String    @map("external_calendar_id") @db.VarChar(255)
+  providerEventId       String    @map("provider_event_id") @db.VarChar(255)
+  iCalUid               String?   @map("ical_uid") @db.VarChar(255)
+  etag                  String?   @db.VarChar(128)
+  title                 String    @db.VarChar(300)
+  description           String?   @db.Text
+  location              String?   @db.VarChar(255)
+  startAt               DateTime  @map("start_at") @db.Timestamptz(6)
+  endAt                 DateTime  @map("end_at") @db.Timestamptz(6)
+  isAllDay              Boolean   @default(false) @map("is_all_day")
+  sourceTimezone        String    @default("UTC") @map("source_timezone") @db.VarChar(64)
+  recurrenceRule        String?   @map("recurrence_rule") @db.Text
+  recurringSeriesId     String?   @map("recurring_series_id") @db.VarChar(255)
+  status                String    @default("CONFIRMED") @db.VarChar(32)
+  isDeletedRemote       Boolean   @default(false) @map("is_deleted_remote")
+  syncOrigin            String    @default("EXTERNAL") @map("sync_origin") @db.VarChar(24)
+  syncVersionHash       String    @map("sync_version_hash") @db.VarChar(64)
+  lastExternalUpdatedAt DateTime? @map("last_external_updated_at") @db.Timestamptz(6)
+  linkedScheduleId      String?   @map("linked_schedule_id") @db.Uuid
+  conflictState         String    @default("NONE") @map("conflict_state") @db.VarChar(32)
+  conflictDetails       Json?     @map("conflict_details")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user   User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cursor ExternalCalendarCursor @relation(fields: [cursorId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, externalCalendarId, providerEventId])
+  @@index([userId, startAt, endAt])
+  @@index([userId, iCalUid])
+  @@index([userId, conflictState])
+  @@map("external_calendar_events")
+}
+
+model CalendarSyncProposal {
+  id                 String    @id @default(uuid()) @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  provider           String    @db.VarChar(48)
+  externalCalendarId String    @map("external_calendar_id") @db.VarChar(255)
+  externalEventId    String?   @map("external_event_id") @db.Uuid
+  scheduleId         String?   @map("schedule_id") @db.Uuid
+  operation          String    @db.VarChar(32)
+  summary            String    @db.VarChar(300)
+  payloadJson        Json      @map("payload_json")
+  conflictInfo       Json?     @map("conflict_info")
+  status             String    @default("PENDING") @db.VarChar(24)
+  errorMessage       String?   @map("error_message") @db.Text
+  executedAt         DateTime? @map("executed_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([userId, createdAt])
+  @@map("calendar_sync_proposals")
 }

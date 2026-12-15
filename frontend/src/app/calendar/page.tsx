@@ -4,12 +4,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
+import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Button, Dialog, ErrorState, Input, PageHeader, Select, useToast } from '@/components/ui';
 import { ApiError, apiFetch } from '@/lib/api';
@@ -55,6 +59,60 @@ interface TaskSummary {
   estimatedMinutes: number | null;
 }
 
+interface ExternalCalendarEventDto {
+  id: string;
+  provider: string;
+  externalCalendarId: string;
+  title: string;
+  location: string | null;
+  startAt: string;
+  endAt: string;
+  isAllDay: boolean;
+  sourceTimezone: string;
+  recurrenceRule: string | null;
+  recurringSeriesId: string | null;
+  status: string;
+  conflictState: string;
+  conflictDetails?: {
+    conflictingSchedules?: Array<{
+      scheduleId: string;
+      taskTitle: string;
+      startAt: string;
+      endAt: string;
+    }>;
+  } | null;
+}
+
+interface ExternalCalendarConnectionDto {
+  id: string;
+  provider: string;
+  status: string;
+  accountEmail: string | null;
+  healthStatus: string;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
+interface ExternalCalendarCursorDto {
+  id: string;
+  provider: string;
+  calendarName: string;
+  calendarTimezone: string;
+  isPrimary: boolean;
+  syncEnabled: boolean;
+  hasCursor: boolean;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
+interface CalendarSyncProposalDto {
+  id: string;
+  provider: string;
+  operation: string;
+  summary: string;
+  status: string;
+}
+
 function toDatetimeLocalValue(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -84,6 +142,13 @@ export default function CalendarPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [allowOverlap, setAllowOverlap] = useState(false);
+
+  // External Calendar Sync state
+  const [extConnections, setExtConnections] = useState<ExternalCalendarConnectionDto[]>([]);
+  const [extCalendars, setExtCalendars] = useState<ExternalCalendarCursorDto[]>([]);
+  const [extEvents, setExtEvents] = useState<ExternalCalendarEventDto[]>([]);
+  const [extProposals, setExtProposals] = useState<CalendarSyncProposalDto[]>([]);
+  const [syncBusyKey, setSyncBusyKey] = useState<string | null>(null);
 
   // Edit modal
   const [editingBlock, setEditingBlock] = useState<ScheduleBlock | null>(null);
@@ -115,11 +180,19 @@ export default function CalendarPage() {
     setError('');
     try {
       const { start, end } = getRange();
-      const [calRes, tasksRes] = await Promise.all([
+      const [calRes, tasksRes, syncRes] = await Promise.all([
         apiFetch<{ schedules: ScheduleBlock[]; deadlineTasks: DeadlineTask[] }>(
           `/schedules?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
         ),
         apiFetch<{ items: TaskSummary[] }>('/tasks?limit=100'),
+        Promise.resolve(
+          apiFetch<{
+            connections?: ExternalCalendarConnectionDto[];
+            calendars?: ExternalCalendarCursorDto[];
+            events?: ExternalCalendarEventDto[];
+            pendingProposals?: CalendarSyncProposalDto[];
+          }>(`/calendar-sync/overview?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`),
+        ).catch(() => null),
       ]);
       setSchedules(calRes.schedules);
       setDeadlines(calRes.deadlineTasks);
@@ -128,6 +201,12 @@ export default function CalendarPage() {
           (t) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED',
         ),
       );
+      if (syncRes) {
+        setExtConnections(syncRes.connections ?? []);
+        setExtCalendars(syncRes.calendars ?? []);
+        setExtEvents(syncRes.events ?? []);
+        setExtProposals(syncRes.pendingProposals ?? []);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load calendar');
     } finally {
@@ -239,13 +318,86 @@ export default function CalendarPage() {
     }
   };
 
+  const handleSyncExternalProvider = async (provider: string) => {
+    setSyncBusyKey(provider);
+    try {
+      const res = await apiFetch<{ eventsProcessed: number; conflictsDetected: number }>(
+        `/calendar-sync/sync/${provider}`,
+        { method: 'POST' },
+      );
+      toast.success(
+        `${provider} synced (${res.eventsProcessed} events${
+          res.conflictsDetected > 0 ? `, ${res.conflictsDetected} conflicts flagged` : ''
+        }).`,
+      );
+      await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'External calendar sync failed');
+    } finally {
+      setSyncBusyKey(null);
+    }
+  };
+
+  const handleToggleExternalCal = async (cursorId: string, nextVal: boolean) => {
+    setSyncBusyKey(cursorId);
+    try {
+      await apiFetch(`/calendar-sync/calendars/${cursorId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ syncEnabled: nextVal }),
+      });
+      await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update calendar preference');
+    } finally {
+      setSyncBusyKey(null);
+    }
+  };
+
+  const handleResolveConflict = async (
+    eventId: string,
+    resolution: 'KEEP_EXTERNAL' | 'KEEP_DAYFLOW' | 'ALLOW_BOTH',
+  ) => {
+    setSyncBusyKey(eventId);
+    try {
+      await apiFetch(`/calendar-sync/events/${eventId}/resolve-conflict`, {
+        method: 'POST',
+        body: JSON.stringify({ resolution }),
+      });
+      toast.success('Calendar conflict resolved.');
+      await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Conflict resolution failed');
+    } finally {
+      setSyncBusyKey(null);
+    }
+  };
+
+  const handleCalendarProposal = async (id: string, action: 'approve' | 'reject') => {
+    setSyncBusyKey(id);
+    try {
+      await apiFetch(`/calendar-sync/proposals/${id}/${action}`, { method: 'POST' });
+      toast.success(action === 'approve' ? 'External calendar updated.' : 'Proposal rejected.');
+      await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Proposal action failed');
+    } finally {
+      setSyncBusyKey(null);
+    }
+  };
+
   // Group blocks & deadlines by local YYYY-MM-DD in user timezone
-  const { blocksByDate, deadlinesByDate, weekDays, monthDays } = useMemo(() => {
+  const { blocksByDate, extEventsByDate, deadlinesByDate, weekDays, monthDays } = useMemo(() => {
     const bMap = new Map<string, ScheduleBlock[]>();
     for (const b of schedules) {
       const dStr = toLocalDateStr(new Date(b.startAt), timezone);
       if (!bMap.has(dStr)) bMap.set(dStr, []);
       bMap.get(dStr)!.push(b);
+    }
+    const eMap = new Map<string, ExternalCalendarEventDto[]>();
+    for (const ev of extEvents) {
+      const dStr = toLocalDateStr(new Date(ev.startAt), timezone);
+      if (!eMap.has(dStr)) eMap.set(dStr, []);
+      eMap.get(dStr)!.push(ev);
     }
     const dMap = new Map<string, DeadlineTask[]>();
     for (const d of deadlines) {
@@ -266,8 +418,14 @@ export default function CalendarPage() {
       cursor = addDaysToDateStr(cursor, 1);
     }
 
-    return { blocksByDate: bMap, deadlinesByDate: dMap, weekDays: wDays, monthDays: mDays };
-  }, [schedules, deadlines, anchorDate, weekStartsOn, timezone]);
+    return {
+      blocksByDate: bMap,
+      extEventsByDate: eMap,
+      deadlinesByDate: dMap,
+      weekDays: wDays,
+      monthDays: mDays,
+    };
+  }, [schedules, extEvents, deadlines, anchorDate, weekStartsOn, timezone]);
 
   return (
     <AppShell>
@@ -423,6 +581,7 @@ export default function CalendarPage() {
           <div className="grid gap-3 md:grid-cols-7">
             {weekDays.map((dayStr) => {
               const dayBlocks = blocksByDate.get(dayStr) ?? [];
+              const dayExtEvents = extEventsByDate.get(dayStr) ?? [];
               const dayDeadlines = deadlinesByDate.get(dayStr) ?? [];
               const isSelected = dayStr === anchorDate;
               return (
@@ -480,9 +639,31 @@ export default function CalendarPage() {
                         Due: {d.title}
                       </div>
                     ))}
-                    {dayBlocks.length === 0 && dayDeadlines.length === 0 && (
-                      <p className="text-[11px] text-df-muted">Free</p>
-                    )}
+                    {dayExtEvents.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="rounded border border-sky-500/40 bg-sky-500/10 px-2 py-1.5 text-[11px]"
+                      >
+                        <div className="truncate font-semibold text-sky-400">{ev.title}</div>
+                        <div className="text-[10px] text-df-muted">
+                          {ev.isAllDay
+                            ? 'All day'
+                            : `${formatTimeInZone(ev.startAt, timezone, timeFormat)} – ${formatTimeInZone(ev.endAt, timezone, timeFormat)}`}{' '}
+                          · {ev.provider === 'GOOGLE_CALENDAR' ? 'Google' : 'Outlook'}
+                        </div>
+                        {ev.conflictState === 'OVERLAP_DETECTED' ||
+                        ev.conflictState === 'REMOTE_CHANGE_CONFLICT' ? (
+                          <span className="mt-0.5 inline-block rounded bg-df-error/20 px-1 text-[9px] font-semibold text-df-error">
+                            CONFLICT
+                          </span>
+                        ) : null}
+                      </div>
+                    ))}
+                    {dayBlocks.length === 0 &&
+                      dayDeadlines.length === 0 &&
+                      dayExtEvents.length === 0 && (
+                        <p className="text-[11px] text-df-muted">Free</p>
+                      )}
                   </div>
                 </div>
               );
@@ -492,6 +673,7 @@ export default function CalendarPage() {
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
             {monthDays.map((dayStr) => {
               const dayBlocks = blocksByDate.get(dayStr) ?? [];
+              const dayExtEvents = extEventsByDate.get(dayStr) ?? [];
               const dayDeadlines = deadlinesByDate.get(dayStr) ?? [];
               return (
                 <div
@@ -523,6 +705,14 @@ export default function CalendarPage() {
                         className="truncate rounded bg-df-secondary/15 px-1.5 py-0.5 text-[10px] text-df-secondary"
                       >
                         Due: {d.title}
+                      </div>
+                    ))}
+                    {dayExtEvents.slice(0, 2).map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="truncate rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-400"
+                      >
+                        {ev.title}
                       </div>
                     ))}
                   </div>
@@ -579,6 +769,75 @@ export default function CalendarPage() {
                   </div>
                 ))
               )}
+              {extEvents.length > 0 && (
+                <div className="space-y-2 pt-3">
+                  <h3 className="text-sm font-semibold text-sky-400">
+                    External Calendar Events ({extEvents.length})
+                  </h3>
+                  {extEvents.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-df-card p-3.5 text-xs"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2 font-medium text-df-text">
+                          <span>{ev.title}</span>
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-400">
+                            {ev.provider}
+                          </span>
+                          {(ev.recurrenceRule || ev.recurringSeriesId) && (
+                            <span className="rounded border border-df-border px-1.5 py-0.5 text-[10px] text-df-muted">
+                              RECURRING
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-df-muted">
+                          {ev.isAllDay
+                            ? `${formatDateInZone(ev.startAt, timezone)} · All day`
+                            : `${formatDateInZone(ev.startAt, timezone)} ${formatTimeInZone(ev.startAt, timezone, timeFormat)} → ${formatTimeInZone(ev.endAt, timezone, timeFormat)}`}
+                          {ev.sourceTimezone !== timezone ? ` (source: ${ev.sourceTimezone})` : ''}
+                          {ev.location ? ` · ${ev.location}` : ''}
+                        </div>
+                      </div>
+                      {(ev.conflictState === 'OVERLAP_DETECTED' ||
+                        ev.conflictState === 'REMOTE_CHANGE_CONFLICT') && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-df-error/15 px-2 py-0.5 font-semibold text-df-error">
+                            Conflict
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={syncBusyKey === ev.id}
+                            onClick={() => void handleResolveConflict(ev.id, 'KEEP_EXTERNAL')}
+                          >
+                            Keep External
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={syncBusyKey === ev.id}
+                            onClick={() => void handleResolveConflict(ev.id, 'KEEP_DAYFLOW')}
+                          >
+                            Keep DAYFLOW
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={syncBusyKey === ev.id}
+                            onClick={() => void handleResolveConflict(ev.id, 'ALLOW_BOTH')}
+                          >
+                            Allow Both
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -603,6 +862,132 @@ export default function CalendarPage() {
               )}
             </div>
           </div>
+        )}
+
+        {/* External Calendar Sync Controls & Pending Proposals */}
+        {(extConnections.length > 0 || extCalendars.length > 0 || extProposals.length > 0) && (
+          <section
+            aria-label="External Calendar Synchronization"
+            className="space-y-4 rounded-xl border border-df-border bg-df-card p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold">External Calendar Synchronization</h2>
+                <p className="text-xs text-df-muted">
+                  Incremental sync via provider tokens, timezone conversion ({timezone}), and conflict-safe updates.
+                </p>
+              </div>
+              <Link
+                href="/integrations"
+                className="rounded-lg border border-df-border bg-df-bg px-3 py-1.5 text-xs font-medium text-df-text hover:bg-df-hover"
+              >
+                Integration Permissions
+              </Link>
+            </div>
+
+            {extConnections.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {extConnections.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-df-border bg-df-bg p-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-df-text">
+                        {c.provider} {c.accountEmail ? `(${c.accountEmail})` : ''}
+                      </div>
+                      <div className="text-df-muted">
+                        Status: {c.status} · Last sync:{' '}
+                        {c.lastSyncAt
+                          ? `${formatDateInZone(c.lastSyncAt, timezone)} ${formatTimeInZone(c.lastSyncAt, timezone, timeFormat)}`
+                          : 'Never'}
+                      </div>
+                      {c.lastError && <div className="text-df-error">{c.lastError}</div>}
+                    </div>
+                    {c.status === 'CONNECTED' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        loading={syncBusyKey === c.provider}
+                        onClick={() => void handleSyncExternalProvider(c.provider)}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Sync Calendars</span>
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {extCalendars.length > 0 && (
+              <div className="space-y-1.5 text-xs">
+                <div className="font-semibold text-df-muted">Synced External Calendars</div>
+                <div className="flex flex-wrap gap-2">
+                  {extCalendars.map((cal) => (
+                    <label
+                      key={cal.id}
+                      className="flex items-center gap-2 rounded-lg border border-df-border bg-df-bg px-3 py-1.5"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={cal.syncEnabled}
+                        disabled={syncBusyKey === cal.id}
+                        onChange={(e) => void handleToggleExternalCal(cal.id, e.target.checked)}
+                      />
+                      <span>
+                        {cal.calendarName} ({cal.calendarTimezone})
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {extProposals.length > 0 && (
+              <div className="space-y-2 border-t border-df-border pt-3 text-xs">
+                <div className="font-semibold text-amber-400">
+                  Pending Sync Approvals & Conflict Actions ({extProposals.length})
+                </div>
+                {extProposals.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-df-border bg-df-bg p-3"
+                  >
+                    <div>
+                      <span className="mr-2 rounded bg-df-card px-1.5 py-0.5 font-mono text-[10px]">
+                        {p.operation}
+                      </span>
+                      <span className="font-medium text-df-text">{p.summary}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        loading={syncBusyKey === p.id}
+                        onClick={() => void handleCalendarProposal(p.id, 'approve')}
+                      >
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                        <span>Approve</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={syncBusyKey === p.id}
+                        onClick={() => void handleCalendarProposal(p.id, 'reject')}
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                        <span>Reject</span>
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         )}
       </div>
 

@@ -620,5 +620,19 @@ describe('DAYFLOW Real-DB Integration & E2E Journeys (dayflow_test)', () => {
       .post('/api/v1/email-intelligence/webhooks/gmail')
       .send({ emailAddress: 'victim@dayflow.test' })
       .expect(401);
+
+    // 14. External Calendar Sync: overview, permission enforcement & webhook guard
+    const calSyncOverview = await request(app.getHttpServer())
+      .get('/api/v1/calendar-sync/overview')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(Array.isArray(calSyncOverview.body.calendars)).toBe(true);
+    expect(Array.isArray(calSyncOverview.body.events)).toBe(true);
+
+    // Webhook without valid token fails 401
+    await request(app.getHttpServer())
+      .post('/api/v1/calendar-sync/webhooks/google')
+      .send({})
+      .expect(401);
   });
 });
