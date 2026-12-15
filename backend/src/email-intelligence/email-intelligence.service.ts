@@ -8,13 +8,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Prisma } from '@prisma/client';
+import { Prisma, ScheduleStatus as PrismaScheduleStatus } from '@prisma/client';
 import * as crypto from 'crypto';
+import { doIntervalsOverlap } from '../common/domain/scheduling-logic.util';
 import { localDateTimeToUtc } from '../common/domain/timezone.util';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SchedulesService } from '../schedules/schedules.service';
-import { TaskPriority } from '../shared';
+import { ScheduleStatus, TaskPriority } from '../shared';
 import { TasksService } from '../tasks/tasks.service';
 import {
   ApproveEmailCommitmentDto,
@@ -24,6 +25,7 @@ import {
 import {
   analyzeAndExtractEmail,
   computeEmailContentHash,
+  ExtractedEmailCommitment,
   sanitizeUntrustedEmailText,
 } from './email-extractor.util';
 import {
@@ -57,17 +59,6 @@ export const DEFAULT_EMAIL_AUTOMATION_PREFS: EmailAutomationPrefs = {
     { category: 'MEETING', enabled: false, minConfidence: 0.85 },
   ],
 };
-
-function addMinutesToTimeString(hhmm: string, minutes: number): { hhmm: string; dayOffset: number } {
-  const [h, m] = hhmm.split(':').map(Number);
-  const total = h * 60 + m + minutes;
-  const dayOffset = Math.floor(total / 1440);
-  const rem = ((total % 1440) + 1440) % 1440;
-  return {
-    hhmm: `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`,
-    dayOffset,
-  };
-}
 
 @Injectable()
 export class EmailIntelligenceService {
@@ -319,9 +310,129 @@ export class EmailIntelligenceService {
     }
   }
 
+  private async findMatchingOriginalSchedule(
+    userId: string,
+    commitment: ExtractedEmailCommitment,
+  ): Promise<{
+    scheduleId: string;
+    taskId: string;
+    previousDetails: Record<string, unknown>;
+  } | null> {
+    if (!commitment.previousMatchQuery || !this.prisma.taskSchedule?.findMany) {
+      return null;
+    }
+
+    const keywords = commitment.previousMatchQuery
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((w) => w.length >= 3)
+      .slice(0, 4);
+
+    if (keywords.length === 0) return null;
+
+    const candidates = await this.prisma.taskSchedule.findMany({
+      where: {
+        userId,
+        scheduleStatus: { not: PrismaScheduleStatus.CANCELLED },
+        startAt: { gte: new Date(Date.now() - 7 * 86400_000) },
+      },
+      include: { task: { select: { id: true, title: true } } },
+      orderBy: { startAt: 'asc' },
+      take: 40,
+    });
+
+    const match = candidates.find((s) => {
+      const titleLower = s.task.title.toLowerCase();
+      return keywords.some((kw) => titleLower.includes(kw));
+    });
+
+    if (!match) return null;
+
+    return {
+      scheduleId: match.id,
+      taskId: match.taskId,
+      previousDetails: {
+        title: match.task.title,
+        startAt: match.startAt.toISOString(),
+        endAt: match.endAt.toISOString(),
+        previousDayHint: commitment.previousDayHint,
+      },
+    };
+  }
+
+  private async detectTimeSlotConflicts(params: {
+    userId: string;
+    commitment: ExtractedEmailCommitment;
+    excludeScheduleId?: string | null;
+  }): Promise<Record<string, unknown> | null> {
+    const { userId, commitment, excludeScheduleId } = params;
+    if (!commitment.localDate || !commitment.startTime) return null;
+    if (!this.prisma.taskSchedule?.findMany) return null;
+
+    const startUtc = localDateTimeToUtc(
+      commitment.localDate,
+      commitment.startTime,
+      commitment.timezone,
+    );
+    const endUtc = commitment.endTime
+      ? localDateTimeToUtc(commitment.localDate, commitment.endTime, commitment.timezone)
+      : new Date(startUtc.getTime() + 60 * 60_000);
+
+    const [dayflowSchedules, externalEvents] = await Promise.all([
+      this.prisma.taskSchedule.findMany({
+        where: {
+          userId,
+          scheduleStatus: { not: PrismaScheduleStatus.CANCELLED },
+          startAt: { lt: endUtc },
+          endAt: { gt: startUtc },
+          ...(excludeScheduleId ? { id: { not: excludeScheduleId } } : {}),
+        },
+        include: { task: { select: { id: true, title: true } } },
+        take: 5,
+      }),
+      this.prisma.externalCalendarEvent?.findMany
+        ? this.prisma.externalCalendarEvent.findMany({
+            where: {
+              userId,
+              isDeletedRemote: false,
+              status: { not: 'CANCELLED' },
+              startAt: { lt: endUtc },
+              endAt: { gt: startUtc },
+            },
+            take: 5,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const conflicts: Array<{ source: string; title: string; startAt: string; endAt: string }> = [];
+    for (const s of dayflowSchedules) {
+      if (doIntervalsOverlap(startUtc, endUtc, s.startAt, s.endAt)) {
+        conflicts.push({
+          source: 'DAYFLOW_SCHEDULE',
+          title: s.task.title,
+          startAt: s.startAt.toISOString(),
+          endAt: s.endAt.toISOString(),
+        });
+      }
+    }
+    for (const ev of externalEvents) {
+      if (doIntervalsOverlap(startUtc, endUtc, ev.startAt, ev.endAt)) {
+        conflicts.push({
+          source: ev.provider,
+          title: ev.title,
+          startAt: ev.startAt.toISOString(),
+          endAt: ev.endAt.toISOString(),
+        });
+      }
+    }
+
+    return conflicts.length > 0 ? { conflicts } : null;
+  }
+
   /**
-   * Core ingestion pipeline: untrusted sanitization, prompt-injection stripping,
-   * duplicate detection, structured commitment extraction, and hybrid automation.
+   * 12-Step Phase 14 Extraction Pipeline:
+   * Sanitize untrusted email -> dedupe message & event fingerprints -> detect changes
+   * -> detect conflicts -> apply confidence policy & hybrid automation.
    */
   async ingestSingleEmail(params: {
     userId: string;
@@ -350,7 +461,6 @@ export class EmailIntelligenceService {
       include: { commitments: true },
     });
 
-    // Cross-message duplicate detection
     const duplicateOrigin = await this.prisma.emailMessage.findFirst({
       where: {
         userId,
@@ -372,6 +482,7 @@ export class EmailIntelligenceService {
       sanitizedBody: sanitized.sanitizedBody,
       receivedAt: raw.receivedAt,
       userTimezone: timezone,
+      injectionFlagged: sanitized.injectionFlagged,
     });
 
     const category = prefs.autoCategorize ? analyzed.category : 'GENERAL';
@@ -426,24 +537,87 @@ export class EmailIntelligenceService {
       },
     });
 
-    // Never duplicate commitments if message was already ingested and processed
     if (existingSameProviderMsg && existingSameProviderMsg.commitments.length > 0) {
       return emailRecord;
     }
 
-    // Do not auto-create duplicate tasks/events if email is a detected duplicate notice
     if (duplicateOrigin) {
       return emailRecord;
     }
 
     for (const c of analyzed.commitments) {
-      let actionStatus = c.needsClarification ? 'CLARIFICATION_NEEDED' : 'PENDING_APPROVAL';
-      let linkedTaskId: string | null = null;
+      // Fingerprint-level duplicate check across prior emails
+      const duplicateCommitment = this.prisma.emailCommitment.findFirst
+        ? await this.prisma.emailCommitment.findFirst({
+            where: {
+              userId,
+              eventFingerprint: c.eventFingerprint,
+              actionStatus: { notIn: ['REJECTED', 'FAILED'] },
+            },
+            select: { id: true },
+          })
+        : null;
+
+      if (duplicateCommitment) {
+        await this.prisma.emailCommitment.create({
+          data: {
+            userId,
+            emailMessageId: emailRecord.id,
+            kind: c.kind,
+            eventTitle: c.eventTitle,
+            eventCategory: c.eventCategory,
+            localDate: c.localDate,
+            startTime: c.startTime,
+            endTime: c.endTime,
+            timezone: c.timezone,
+            location: c.location,
+            deadlineAt: c.deadlineAt,
+            sourceEmailRef: c.sourceEmailRef,
+            eventFingerprint: c.eventFingerprint,
+            confidenceScore: c.confidenceScore,
+            confidenceTier: c.confidenceTier,
+            changeType: c.changeType,
+            isDuplicateEvent: true,
+            needsClarification: false,
+            actionStatus: 'REJECTED',
+            errorMessage: 'Duplicate event fingerprint already extracted from another source.',
+            sourceHistory: [
+              {
+                sourceEmailRef: c.sourceEmailRef,
+                subject: raw.subject,
+                receivedAt: raw.receivedAt.toISOString(),
+              },
+            ],
+            extractionJson: c as unknown as Prisma.InputJsonValue,
+          },
+        });
+        continue;
+      }
+
+      // Change detection against existing schedules
+      const matchedOriginal =
+        c.changeType !== 'CREATE'
+          ? await this.findMatchingOriginalSchedule(userId, c)
+          : null;
+
+      // Conflict detection before proposal
+      const conflictDetails = await this.detectTimeSlotConflicts({
+        userId,
+        commitment: c,
+        excludeScheduleId: matchedOriginal?.scheduleId,
+      });
+
+      let actionStatus =
+        c.confidenceTier === 'LOW' || c.needsClarification
+          ? 'CLARIFICATION_NEEDED'
+          : 'PENDING_APPROVAL';
+      let linkedTaskId: string | null = matchedOriginal?.taskId ?? null;
       let linkedScheduleId: string | null = null;
       let errorMessage: string | null = null;
 
-      // Automatic low-risk draft task creation for deadlines, assignments & payments (never overwrites calendar)
+      // Task draft automation (low-risk)
       if (
+        c.changeType === 'CREATE' &&
         prefs.autoDraftTasks &&
         (c.kind === 'TASK_DRAFT' || c.kind === 'DEADLINE' || c.kind === 'PAYMENT_REMINDER')
       ) {
@@ -467,7 +641,7 @@ export class EmailIntelligenceService {
         actionStatus = 'DRAFT_CREATED';
       }
 
-      // Trusted auto-scheduling ONLY when explicitly opted in + unambiguous date & startTime + rule match
+      // High-Confidence & Trusted Auto-Scheduling Policy
       const matchingRule = prefs.trustedAutoScheduleRules.find(
         (r) =>
           r.category.toUpperCase() === c.eventCategory.toUpperCase() &&
@@ -476,26 +650,21 @@ export class EmailIntelligenceService {
       );
 
       if (
+        c.changeType === 'CREATE' &&
+        c.confidenceTier === 'HIGH' &&
+        !conflictDetails &&
         prefs.autoCreateTrustedEvents &&
         matchingRule &&
         !c.needsClarification &&
         c.localDate &&
         c.startTime &&
-        (c.kind === 'CALENDAR_EVENT' || c.kind === 'SCHEDULE_CHANGE')
+        c.kind === 'CALENDAR_EVENT'
       ) {
         try {
-          const endCalc = c.endTime
-            ? { hhmm: c.endTime, dayOffset: 0 }
-            : addMinutesToTimeString(c.startTime, 60);
-          const startUtc = localDateTimeToUtc(c.localDate, c.startTime, timezone);
-          const endDateBase = c.endTime
-            ? c.localDate
-            : new Date(startUtc.getTime() + 60 * 60_000).toISOString().slice(0, 10);
+          const startUtc = localDateTimeToUtc(c.localDate, c.startTime, c.timezone);
           const endUtc = c.endTime
-            ? localDateTimeToUtc(c.localDate, c.endTime, timezone)
+            ? localDateTimeToUtc(c.localDate, c.endTime, c.timezone)
             : new Date(startUtc.getTime() + 60 * 60_000);
-          void endCalc;
-          void endDateBase;
 
           const createdTask = await this.tasksService.create(
             userId,
@@ -509,7 +678,7 @@ export class EmailIntelligenceService {
               ),
               dueAt: endUtc.toISOString(),
             },
-            timezone,
+            c.timezone,
           );
           const createdSched = await this.schedulesService.create(
             userId,
@@ -519,13 +688,12 @@ export class EmailIntelligenceService {
               endAt: endUtc.toISOString(),
               allowOverlap: false,
             },
-            timezone,
+            c.timezone,
           );
           linkedTaskId = createdTask.id;
           linkedScheduleId = createdSched.id;
           actionStatus = 'AUTO_SCHEDULED';
         } catch (err) {
-          // Conflict or transition failure falls back safely to user approval queue
           errorMessage = err instanceof Error ? err.message : 'Auto-schedule skipped due to conflict';
           actionStatus = 'PENDING_APPROVAL';
         }
@@ -545,7 +713,23 @@ export class EmailIntelligenceService {
           location: c.location,
           deadlineAt: c.deadlineAt,
           sourceEmailRef: c.sourceEmailRef,
+          eventFingerprint: c.eventFingerprint,
           confidenceScore: c.confidenceScore,
+          confidenceTier: c.confidenceTier,
+          changeType: c.changeType,
+          targetScheduleId: matchedOriginal?.scheduleId ?? null,
+          targetTaskId: matchedOriginal?.taskId ?? null,
+          previousDetails: (matchedOriginal?.previousDetails ?? null) as Prisma.InputJsonValue,
+          conflictDetails: (conflictDetails ?? null) as Prisma.InputJsonValue,
+          sourceHistory: [
+            {
+              sourceEmailRef: c.sourceEmailRef,
+              subject: raw.subject,
+              receivedAt: raw.receivedAt.toISOString(),
+              isForwarded: c.isForwardedSource,
+            },
+          ] as Prisma.InputJsonValue,
+          extractionJson: c as unknown as Prisma.InputJsonValue,
           needsClarification: c.needsClarification,
           clarificationQuestion: c.clarificationQuestion,
           actionStatus,
@@ -580,10 +764,69 @@ export class EmailIntelligenceService {
       where: { id: userId },
       select: { timezone: true },
     });
-    const timezone = user?.timezone || commitment.timezone || 'Asia/Colombo';
+    const timezone = commitment.timezone || user?.timezone || 'Asia/Colombo';
+    const existingHistory = Array.isArray(commitment.sourceHistory)
+      ? (commitment.sourceHistory as Array<Record<string, unknown>>)
+      : [];
+
+    // Execute targeted schedule change / cancellation on existing schedule
+    if (commitment.changeType === 'CANCEL' && commitment.targetScheduleId) {
+      await this.schedulesService.update(userId, commitment.targetScheduleId, {
+        scheduleStatus: ScheduleStatus.CANCELLED,
+      });
+      return this.prisma.emailCommitment.update({
+        where: { id: commitment.id },
+        data: {
+          actionStatus: 'APPROVED_EXECUTED',
+          linkedScheduleId: commitment.targetScheduleId,
+          sourceHistory: [
+            ...existingHistory,
+            { action: 'CANCEL_APPLIED', appliedAt: new Date().toISOString() },
+          ] as Prisma.InputJsonValue,
+        },
+      });
+    }
+
+    if (commitment.changeType === 'UPDATE' && commitment.targetScheduleId) {
+      const localDate = dto.localDate ?? commitment.localDate;
+      const startTime = dto.startTime ?? commitment.startTime;
+      const endTime = dto.endTime ?? commitment.endTime;
+      if (!localDate || !startTime) {
+        throw new BadRequestException('Date and start time are required to reschedule');
+      }
+      const startUtc = localDateTimeToUtc(localDate, startTime, timezone);
+      const durationMinutes = dto.durationMinutes ?? 60;
+      const endUtc = endTime
+        ? localDateTimeToUtc(localDate, endTime, timezone)
+        : new Date(startUtc.getTime() + durationMinutes * 60_000);
+
+      await this.schedulesService.update(userId, commitment.targetScheduleId, {
+        startAt: startUtc.toISOString(),
+        endAt: endUtc.toISOString(),
+        allowOverlap: false,
+      });
+
+      return this.prisma.emailCommitment.update({
+        where: { id: commitment.id },
+        data: {
+          localDate,
+          startTime,
+          endTime: dto.endTime ?? commitment.endTime,
+          needsClarification: false,
+          actionStatus: 'APPROVED_EXECUTED',
+          linkedScheduleId: commitment.targetScheduleId,
+          errorMessage: null,
+          sourceHistory: [
+            ...existingHistory,
+            { action: 'SCHEDULE_UPDATED', appliedAt: new Date().toISOString() },
+          ] as Prisma.InputJsonValue,
+        },
+      });
+    }
 
     const localDate = dto.localDate ?? commitment.localDate;
     const startTime = dto.startTime ?? commitment.startTime;
+    const endTime = dto.endTime ?? commitment.endTime;
     const mode =
       dto.mode ??
       (commitment.kind === 'CALENDAR_EVENT' || commitment.kind === 'SCHEDULE_CHANGE'
@@ -598,8 +841,8 @@ export class EmailIntelligenceService {
       }
       const durationMinutes = dto.durationMinutes ?? 60;
       const startUtc = localDateTimeToUtc(localDate, startTime, timezone);
-      const endUtc = dto.endTime
-        ? localDateTimeToUtc(localDate, dto.endTime, timezone)
+      const endUtc = endTime
+        ? localDateTimeToUtc(localDate, endTime, timezone)
         : new Date(startUtc.getTime() + durationMinutes * 60_000);
 
       if (endUtc <= startUtc) {
@@ -644,11 +887,14 @@ export class EmailIntelligenceService {
           linkedTaskId: taskId,
           linkedScheduleId: schedule.id,
           errorMessage: null,
+          sourceHistory: [
+            ...existingHistory,
+            { action: 'EVENT_CREATED', appliedAt: new Date().toISOString() },
+          ] as Prisma.InputJsonValue,
         },
       });
     }
 
-    // TASK_ONLY mode
     const dueUtc =
       localDate ? localDateTimeToUtc(localDate, startTime ?? '17:00', timezone) : commitment.deadlineAt;
     const task =
@@ -675,6 +921,10 @@ export class EmailIntelligenceService {
         actionStatus: 'APPROVED_EXECUTED',
         linkedTaskId: task?.id ?? commitment.linkedTaskId,
         errorMessage: null,
+        sourceHistory: [
+          ...existingHistory,
+          { action: 'TASK_APPROVED', appliedAt: new Date().toISOString() },
+        ] as Prisma.InputJsonValue,
       },
     });
   }
@@ -799,7 +1049,8 @@ export class EmailIntelligenceService {
 
     const nowMs = Date.now();
     for (const conn of activeEmailConnections) {
-      const settings = (conn.settingsJson as { syncEnabled?: boolean; syncIntervalMinutes?: number } | null) ?? {};
+      const settings =
+        (conn.settingsJson as { syncEnabled?: boolean; syncIntervalMinutes?: number } | null) ?? {};
       if (settings.syncEnabled === false) continue;
 
       const intervalMs = (settings.syncIntervalMinutes ?? 30) * 60_000;

@@ -162,6 +162,8 @@ model User {
   calendarSyncCursors     ExternalCalendarCursor[]
   externalCalendarEvents  ExternalCalendarEvent[]
   calendarSyncProposals   CalendarSyncProposal[]
+  proactivePreferences    ProactivePreference?
+  proactiveRecommendations ProactiveRecommendation[]
 
   @@map("users")
 }
@@ -814,7 +816,17 @@ model EmailCommitment {
   location              String?   @db.VarChar(255)
   deadlineAt            DateTime? @map("deadline_at") @db.Timestamptz(6)
   sourceEmailRef        String    @map("source_email_ref") @db.VarChar(300)
+  eventFingerprint      String?   @map("event_fingerprint") @db.VarChar(64)
   confidenceScore       Decimal   @map("confidence_score") @db.Decimal(4, 3)
+  confidenceTier        String    @default("MEDIUM") @map("confidence_tier") @db.VarChar(16)
+  changeType            String    @default("CREATE") @map("change_type") @db.VarChar(20)
+  targetScheduleId      String?   @map("target_schedule_id") @db.Uuid
+  targetTaskId          String?   @map("target_task_id") @db.Uuid
+  previousDetails       Json?     @map("previous_details")
+  conflictDetails       Json?     @map("conflict_details")
+  sourceHistory         Json?     @map("source_history")
+  extractionJson        Json?     @map("extraction_json")
+  isDuplicateEvent      Boolean   @default(false) @map("is_duplicate_event")
   needsClarification    Boolean   @default(false) @map("needs_clarification")
   clarificationQuestion String?   @map("clarification_question") @db.Text
   actionStatus          String    @default("PENDING_APPROVAL") @map("action_status") @db.VarChar(32)
@@ -828,6 +840,7 @@ model EmailCommitment {
   emailMessage EmailMessage @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
 
   @@index([userId, actionStatus])
+  @@index([userId, eventFingerprint])
   @@index([emailMessageId])
   @@map("email_commitments")
 }
@@ -923,4 +936,47 @@ model CalendarSyncProposal {
   @@index([userId, status])
   @@index([userId, createdAt])
   @@map("calendar_sync_proposals")
+}
+
+model ProactivePreference {
+  id                     String   @id @default(uuid()) @db.Uuid
+  userId                 String   @unique @map("user_id") @db.Uuid
+  enabled                Boolean  @default(true)
+  notifyHighPriorityOnly Boolean  @default(true) @map("notify_high_priority_only")
+  autoBookFocusSlots     Boolean  @default(false) @map("auto_book_focus_slots")
+  mutedTypes             String[] @default([]) @map("muted_types")
+  typeFeedbackStats      Json?    @map("type_feedback_stats")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("proactive_preferences")
+}
+
+model ProactiveRecommendation {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  type            String    @db.VarChar(48)
+  dedupeKey       String    @unique @map("dedupe_key") @db.VarChar(255)
+  priority        String    @default("MEDIUM") @db.VarChar(20)
+  title           String    @db.VarChar(200)
+  message         String    @db.Text
+  explanation     String    @db.Text
+  evidenceJson    Json      @map("evidence_json")
+  suggestedAction Json?     @map("suggested_action")
+  status          String    @default("ACTIVE") @db.VarChar(24)
+  feedback        String?   @db.VarChar(20)
+  feedbackNote    String?   @map("feedback_note") @db.Text
+  feedbackAt      DateTime? @map("feedback_at") @db.Timestamptz(6)
+  notifiedAt      DateTime? @map("notified_at") @db.Timestamptz(6)
+  localDate       String    @map("local_date") @db.VarChar(10)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, localDate])
+  @@index([userId, createdAt])
+  @@map("proactive_recommendations")
 }

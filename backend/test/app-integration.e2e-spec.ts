@@ -634,5 +634,53 @@ describe('DAYFLOW Real-DB Integration & E2E Journeys (dayflow_test)', () => {
       .post('/api/v1/calendar-sync/webhooks/google')
       .send({})
       .expect(401);
+
+    // 15. Proactive AI Intelligence: briefing, recommendation feedback, multi-user IDOR & preferences
+    const briefingRes = await request(app.getHttpServer())
+      .get('/api/v1/proactive/briefing')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(briefingRes.body.briefing).toBeDefined();
+    expect(Array.isArray(briefingRes.body.recommendations)).toBe(true);
+    expect(briefingRes.body.recommendations.length).toBeGreaterThan(0);
+    expect(briefingRes.body.usefulnessMetrics).toBeDefined();
+
+    const firstRecId = briefingRes.body.recommendations[0].id as string;
+
+    // User B cannot view/modify/apply User A's proactive recommendation
+    await request(app.getHttpServer())
+      .post(`/api/v1/proactive/recommendations/${firstRecId}/feedback`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ feedback: 'DISMISSED' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/proactive/recommendations/${firstRecId}/apply`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(404);
+
+    // User A records HELPFUL feedback and measures actual usefulness
+    const feedbackRes = await request(app.getHttpServer())
+      .post(`/api/v1/proactive/recommendations/${firstRecId}/feedback`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ feedback: 'HELPFUL', note: 'Useful morning brief' })
+      .expect(200);
+    expect(feedbackRes.body.feedback).toBe('HELPFUL');
+
+    const updatedBriefing = await request(app.getHttpServer())
+      .get('/api/v1/proactive/briefing?refresh=false')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(updatedBriefing.body.usefulnessMetrics.helpfulCount).toBe(1);
+    expect(updatedBriefing.body.usefulnessMetrics.helpfulRatePercentage).toBe(100);
+
+    // Preferences opt-in toggle persists cleanly
+    const prefRes = await request(app.getHttpServer())
+      .patch('/api/v1/proactive/preferences')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ autoBookFocusSlots: true, notifyHighPriorityOnly: false })
+      .expect(200);
+    expect(prefRes.body.autoBookFocusSlots).toBe(true);
+    expect(prefRes.body.notifyHighPriorityOnly).toBe(false);
   });
 });

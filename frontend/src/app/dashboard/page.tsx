@@ -18,6 +18,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
+import { ProactiveBriefingPanel } from '@/components/ProactiveBriefingPanel';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader, useToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -659,6 +660,8 @@ export default function DashboardPage() {
                 </section>
               </div>
             </div>
+
+            <ProactiveBriefingPanel onScheduleApplied={() => void loadDashboard()} />
           </>
         ) : null}
       </div>

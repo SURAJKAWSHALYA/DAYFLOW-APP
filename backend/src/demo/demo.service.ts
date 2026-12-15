@@ -1029,6 +1029,8 @@ export class DemoService {
       if (!demoUser) return;
 
       const uid = demoUser.id;
+      await tx.proactiveRecommendation.deleteMany({ where: { userId: uid } });
+      await tx.proactivePreference.deleteMany({ where: { userId: uid } });
       await tx.calendarSyncProposal.deleteMany({ where: { userId: uid } });
       await tx.externalCalendarEvent.deleteMany({ where: { userId: uid } });
       await tx.externalCalendarCursor.deleteMany({ where: { userId: uid } });

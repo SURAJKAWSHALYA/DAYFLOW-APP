@@ -40,7 +40,19 @@ interface ExtractedCommitment {
   location: string | null;
   deadlineAt: string | null;
   sourceEmailRef: string;
+  eventFingerprint?: string | null;
   confidenceScore: number;
+  confidenceTier?: 'HIGH' | 'MEDIUM' | 'LOW';
+  changeType?: 'CREATE' | 'UPDATE' | 'CANCEL';
+  previousDetails?: {
+    title?: string;
+    startAt?: string;
+    endAt?: string;
+  } | null;
+  conflictDetails?: {
+    conflicts?: Array<{ source: string; title: string; startAt: string; endAt: string }>;
+  } | null;
+  isDuplicateEvent?: boolean;
   needsClarification: boolean;
   clarificationQuestion: string | null;
   actionStatus: string;
@@ -105,13 +117,17 @@ interface DashboardPayload {
 
 const CATEGORIES = [
   'ALL',
-  'ASSIGNMENT',
-  'EXAM',
   'LECTURE',
+  'CLASS',
   'MEETING',
+  'EXAM',
+  'ASSIGNMENT',
   'DEADLINE',
-  'SCHEDULE_CHANGE',
+  'APPOINTMENT',
+  'INTERVIEW',
   'PAYMENT',
+  'PERSONAL',
+  'SCHEDULE_CHANGE',
   'GENERAL',
 ];
 
@@ -590,18 +606,42 @@ export default function EmailIntelligencePage() {
                             </div>
 
                             <div className="grid gap-1 text-[11px] text-df-muted sm:grid-cols-2">
-                              <div>Type: {c.kind} ({c.eventCategory})</div>
-                              <div>Confidence: {Math.round(c.confidenceScore * 100)}%</div>
+                              <div>
+                                Type: {c.kind} ({c.eventCategory}) · {c.changeType ?? 'CREATE'}
+                              </div>
+                              <div>
+                                Confidence: {Math.round(c.confidenceScore * 100)}% (
+                                {c.confidenceTier ?? 'MEDIUM'})
+                              </div>
                               <div>Date: {c.localDate || 'Not specified'}</div>
                               <div>
                                 Time:{' '}
                                 {c.startTime
-                                  ? `${c.startTime}${c.endTime ? ` – ${c.endTime}` : ''}`
+                                  ? `${c.startTime}${c.endTime ? ` – ${c.endTime}` : ''} (${c.timezone})`
                                   : 'Not specified'}
                               </div>
                               {c.location && <div>Location: {c.location}</div>}
                               <div>Ref: {c.sourceEmailRef}</div>
                             </div>
+
+                            {c.previousDetails && (
+                              <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-2 text-[11px] text-sky-300">
+                                <strong>Schedule Change Target:</strong> Matched{' '}
+                                <span className="font-semibold">{c.previousDetails.title}</span>{' '}
+                                {c.previousDetails.startAt
+                                  ? `(previously ${formatDateInZone(c.previousDetails.startAt, tz)} ${formatTimeInZone(c.previousDetails.startAt, tz, timeFmt)})`
+                                  : ''}
+                              </div>
+                            )}
+
+                            {c.conflictDetails?.conflicts && c.conflictDetails.conflicts.length > 0 && (
+                              <div className="rounded-lg border border-df-error/40 bg-df-error/10 p-2 text-[11px] text-df-error">
+                                <strong>Conflicts Detected:</strong>{' '}
+                                {c.conflictDetails.conflicts
+                                  .map((cf) => `${cf.title} (${cf.source})`)
+                                  .join(', ')}
+                              </div>
+                            )}
 
                             {c.needsClarification && c.clarificationQuestion && (
                               <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-amber-300">
