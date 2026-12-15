@@ -14,7 +14,7 @@ DAYFLOW uses a **modular three-tier client–API–database architecture**:
 │  Frontend: Next.js 15 App Router (React 19 + TypeScript + Tailwind) │
 │  Canonical Directory: frontend/                                      │
 │  • AuthProvider + ThemeProvider + single-flight apiFetch()           │
-│  • 13 App Router pages + AppShell + Recharts + Web Push SW           │
+│  • 16 App Router pages + AppShell + Recharts + Web Push SW           │
 └──────────────────────────────────┬───────────────────────────────────┘
                                    │ HTTPS / REST JSON (/api/v1)
                                    │ JWT Bearer Auth
@@ -23,16 +23,14 @@ DAYFLOW uses a **modular three-tier client–API–database architecture**:
 │  Canonical Directory: backend/                                       │
 │  • Global ValidationPipe (whitelist, forbidNonWhitelisted)           │
 │  • Global ThrottlerGuard + Helmet + CORS + @Cron Scheduler           │
-│  • 14 Domain Modules + Pure Domain Utilities (common/domain/)        │
+│  • 20 Feature Modules + Pure Domain Utilities (common/domain/)       │
 └──────────────────────────────────┬───────────────────────────────────┘
                                    │ Prisma ORM 6.5
 ┌──────────────────────────────────▼───────────────────────────────────┐
 │  Database: PostgreSQL (localhost:5432/dayflow, schema: public)       │
-│  • 21 Prisma Models, 17 Enums, UTC TIMESTAMPTZ + Local DATE storage  │
+│  • Prisma Schema & Migrations (`backend/prisma/`)                    │
 └──────────────────────────────────────────────────────────────────────┘
 ```
-
-> **Legacy State Note:** `apps/api/` and `apps/web/` are unmaintained monorepo remnants referencing a deleted `packages/shared` directory. All active runtime, build, and test workflows live in `backend/` and `frontend/`.
 
 ---
 
@@ -57,6 +55,9 @@ DAYFLOW uses a **modular three-tier client–API–database architecture**:
 | `demo` | Isolated development-only demo workspace (`demo@dayflow.local`, production-guarded) | `GET /demo/{status,me-status}`, `POST /demo/{login,seed,reset,regenerate}` |
 | `ai` | Centralized AI Assistant (`AiService`, `AiProviderService`, typed `AiToolsService`, SSE streaming, approval queue) | `GET/POST/DELETE /ai/conversations`, `POST /ai/chat{/stream}`, `POST /ai/proposals/:id/{approve,reject}` |
 | `integrations` | Extensible OAuth 2.0 + PKCE Integration Center (Gmail, Google Calendar, Outlook, M365 Calendar) | `GET /integrations`, `POST /integrations/:provider/{authorize,callback,refresh,health,sync,recover,revoke}`, `PATCH /integrations/:provider/{settings,permissions}`, `DELETE /integrations/:provider` |
+| `email-intelligence` | Incremental email sync, categorization, 12-step commitment/event extraction & approval triage | `GET/POST /email-intelligence/*`, `POST /email-intelligence/webhooks/{gmail,outlook}` |
+| `calendar-sync` | Two-way Google Calendar & Microsoft Outlook external event sync, conflicts & webhooks | `GET/POST/PATCH/DELETE /calendar-sync/*`, `POST /calendar-sync/webhooks/{google,microsoft}` |
+| `proactive` | 12-signal proactive briefing engine, feedback learning, quiet-hours delivery & approval-gated slot booking | `GET /proactive/briefing`, `POST /proactive/recommendations/:id/{feedback,apply}`, `PATCH /proactive/preferences` |
 
 ### Pure Domain Layer (`backend/src/common/domain/` & Filters/Interceptors)
 Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
@@ -70,7 +71,7 @@ Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
 
 ## 3. Frontend Architecture (`frontend/src/`)
 
-- **App Router Pages (`src/app/`):** `/`, `/login`, `/dashboard`, `/assistant`, `/tasks`, `/calendar`, `/planner`, `/focus`, `/habits`, `/goals`, `/projects`, `/analytics`, `/notes`, `/integrations`, `/settings`.
+- **App Router Pages (`src/app/`):** `/`, `/login`, `/dashboard`, `/assistant`, `/tasks`, `/calendar`, `/planner`, `/focus`, `/habits`, `/goals`, `/projects`, `/analytics`, `/notes`, `/integrations`, `/email-intelligence`, `/settings`.
 - **State, Date & Networking (`src/lib/`):**
   - `api.ts`: Centralized `apiFetch` with Bearer token injection and single-flight `refreshPromise` deduplication on HTTP `401`.
   - `auth-context.tsx`: `AuthProvider` with `localStorage` user profile hydration (`dayflow_user`), offline/5xx resilience, and browser-detected default timezone.

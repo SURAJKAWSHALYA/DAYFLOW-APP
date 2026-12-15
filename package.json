@@ -3,16 +3,22 @@
   "version": "1.0.0",
   "private": true,
   "description": "DAYFLOW - Personal Life Management & Productivity System",
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ],
   "scripts": {
-    "dev:api": "npm --workspace=apps/api run start:dev",
-    "dev:web": "npm --workspace=apps/web run dev",
-    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/api run build && npm --workspace=apps/web run build",
-    "test:api": "npm --workspace=apps/api run test",
-    "prisma:generate": "npm --workspace=apps/api run prisma:generate",
-    "prisma:migrate": "npm --workspace=apps/api run prisma:migrate"
+    "dev:api": "cd backend && npm run start:dev",
+    "dev:web": "cd frontend && npm run dev",
+    "build:api": "cd backend && npm run build",
+    "build:web": "cd frontend && npm run build",
+    "build": "npm run build:api && npm run build:web",
+    "test:api": "cd backend && npm test",
+    "test:integration": "cd backend && npm run test:integration",
+    "test:web": "cd frontend && npm test",
+    "test": "npm run test:api && npm run test:web",
+    "typecheck:api": "cd backend && npm run typecheck",
+    "typecheck:web": "cd frontend && npm run typecheck",
+    "typecheck": "npm run typecheck:api && npm run typecheck:web",
+    "prisma:generate": "cd backend && npm run prisma:generate",
+    "prisma:migrate": "cd backend && npm run prisma:migrate",
+    "prisma:validate": "cd backend && npm run prisma:validate",
+    "prisma:seed": "cd backend && npm run prisma:seed"
   }
 }
