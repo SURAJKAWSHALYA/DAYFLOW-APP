@@ -1,12 +1,19 @@
-import { GoalStatus, GoalType, MilestoneStatus, WorkflowSpace } from '../shared';
+import { GoalStatus, GoalType, MilestoneStatus, TaskPriority, WorkflowSpace } from '../shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsDateString,
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
+  IsUUID,
+  Max,
   MaxLength,
+  Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 export class CreateGoalDto {
@@ -92,4 +99,77 @@ export class UpdateMilestoneDto {
   @IsOptional()
   @IsDateString()
   targetDate?: string | null;
+}
+
+export class EditableMilestoneDraftDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  title!: string;
+
+  @IsOptional()
+  @IsDateString()
+  targetDate?: string;
+}
+
+export class EditableGoalTaskDraftDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(255)
+  title!: string;
+
+  @IsOptional()
+  @IsEnum(TaskPriority)
+  priority?: TaskPriority;
+
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(480)
+  estimatedMinutes?: number;
+
+  @IsOptional()
+  @IsDateString()
+  dueAt?: string;
+}
+
+export class ApplyGoalIntelligenceDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(240)
+  dedupeKey!: string;
+
+  @IsEnum(['GOAL_MILESTONES', 'GOAL_TASKS', 'GOAL_ADJUSTMENT'] as const)
+  kind!: 'GOAL_MILESTONES' | 'GOAL_TASKS' | 'GOAL_ADJUSTMENT';
+
+  @IsUUID()
+  goalId!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EditableMilestoneDraftDto)
+  milestones?: EditableMilestoneDraftDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => EditableGoalTaskDraftDto)
+  tasks?: EditableGoalTaskDraftDto[];
+
+  @IsOptional()
+  @IsDateString()
+  targetDate?: string;
+}
+
+export class RejectGoalRecommendationDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(240)
+  dedupeKey!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  reason?: string;
 }

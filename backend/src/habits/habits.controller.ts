@@ -12,7 +12,14 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { CheckInHabitDto, CreateHabitDto, ListHabitsQueryDto, UpdateHabitDto } from './habits.dto';
+import {
+  ApplyHabitIntelligenceDto,
+  CheckInHabitDto,
+  CreateHabitDto,
+  ListHabitsQueryDto,
+  RejectRecommendationDto,
+  UpdateHabitDto,
+} from './habits.dto';
 import { HabitsService } from './habits.service';
 
 @ApiTags('Habits')
@@ -39,6 +46,30 @@ export class HabitsController {
   @ApiOperation({ summary: 'Create a recurring habit' })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateHabitDto) {
     return this.habitsService.create(user.userId, dto);
+  }
+
+  @Get('intelligence')
+  @ApiOperation({ summary: 'Get habit missed-day detection, progress charts, weekly summary & AI suggestions' })
+  getIntelligence(@CurrentUser() user: AuthenticatedUser) {
+    return this.habitsService.getIntelligence(user.userId, user.timezone);
+  }
+
+  @Post('intelligence/apply')
+  @ApiOperation({ summary: 'Apply (optionally edited) habit AI recommendation' })
+  applyIntelligence(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ApplyHabitIntelligenceDto,
+  ) {
+    return this.habitsService.applyRecommendation(user.userId, user.timezone, dto);
+  }
+
+  @Post('intelligence/reject')
+  @ApiOperation({ summary: 'Reject/dismiss a habit AI recommendation' })
+  rejectIntelligence(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RejectRecommendationDto,
+  ) {
+    return this.habitsService.rejectRecommendation(user.userId, user.timezone, dto);
   }
 
   @Patch(':id')

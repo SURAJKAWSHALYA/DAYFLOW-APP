@@ -13,8 +13,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import {
+  ApplyGoalIntelligenceDto,
   CreateGoalDto,
   CreateMilestoneDto,
+  RejectGoalRecommendationDto,
   UpdateGoalDto,
   UpdateMilestoneDto,
 } from './goals.dto';
@@ -31,6 +33,30 @@ export class GoalsController {
   @ApiOperation({ summary: 'List all goals with milestones and progress' })
   findAll(@CurrentUser() user: AuthenticatedUser) {
     return this.goalsService.findAll(user.userId);
+  }
+
+  @Get('goals/intelligence')
+  @ApiOperation({ summary: 'Get AI milestone breakdown, task suggestions, timeline adjustments & weekly summary' })
+  getIntelligence(@CurrentUser() user: AuthenticatedUser) {
+    return this.goalsService.getIntelligence(user.userId, user.timezone);
+  }
+
+  @Post('goals/intelligence/apply')
+  @ApiOperation({ summary: 'Apply (optionally modified) goal AI recommendation' })
+  applyIntelligence(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ApplyGoalIntelligenceDto,
+  ) {
+    return this.goalsService.applyRecommendation(user.userId, user.timezone, dto);
+  }
+
+  @Post('goals/intelligence/reject')
+  @ApiOperation({ summary: 'Reject/dismiss a goal AI recommendation' })
+  rejectIntelligence(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RejectGoalRecommendationDto,
+  ) {
+    return this.goalsService.rejectRecommendation(user.userId, user.timezone, dto);
   }
 
   @Post('goals')

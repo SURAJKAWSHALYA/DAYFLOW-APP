@@ -125,3 +125,61 @@ export class CheckInHabitDto {
   @IsString()
   notes?: string;
 }
+
+export class ApplyHabitIntelligenceDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(240)
+  dedupeKey!: string;
+
+  @IsEnum(['HABIT_SUGGESTION', 'HABIT_ADJUSTMENT', 'INCONSISTENT_PROGRESS'] as const)
+  kind!: 'HABIT_SUGGESTION' | 'HABIT_ADJUSTMENT' | 'INCONSISTENT_PROGRESS';
+
+  @IsOptional()
+  @IsString()
+  habitId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+
+  @IsOptional()
+  @IsEnum(HabitFrequency)
+  frequency?: HabitFrequency;
+
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  daysOfWeek?: number[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  targetValue?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  unit?: string;
+}
+
+export class RejectRecommendationDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(240)
+  dedupeKey!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  reason?: string;
+}

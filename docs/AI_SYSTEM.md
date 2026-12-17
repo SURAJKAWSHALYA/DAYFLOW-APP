@@ -121,3 +121,12 @@ On provider timeouts, HTTP `429` rate limits, or upstream errors, `AiProviderSer
 - **Safety, Uncertain Speech Protection & Authorization Parity:**
   - Frontend displays live recording indicators (`Listening`), explicit cancellation (`Cancel Recording`), and a **Verify Recognized Speech** review card before sending sensitive commands or low-confidence (`< 0.72`) speech.
   - Backend (`AiChatDto` + `AiService.chat`) accepts optional `inputMode` (`TEXT` | `VOICE`), `speechConfidence` (`0..1`), and `speechLanguage`. If `inputMode === 'VOICE'` and `speechConfidence < 0.70`, write/sensitive proposals are withheld automatically (`voiceSafetyBlocked: true`) until the user confirms via text. High-confidence voice commands for tasks, schedules, daily planning, or reminders still create `PENDING` `AiActionProposal` previews subject to explicit user approval and `userId` ownership checks.
+
+---
+
+## 8. Habit & Goal Intelligence (Phase 18)
+
+Reuses existing `Habit`, `HabitLog`, `Goal`, `Milestone`, `Task`, `FocusSession`, and `ProactiveRecommendation` models (`backend/src/common/domain/habit-goal-intelligence.util.ts`, `analytics-logic.util.ts`, `HabitsService`, `GoalsService`):
+- **Custom & Weekly Schedules:** `computeHabitStreaks` supports `DAILY`, `WEEKLY` (consecutive completed weeks), and `CUSTOM` (`daysOfWeek`, ensuring unscheduled days and `SKIPPED` rest days never break streaks).
+- **Flexible Targets & Progress Charts:** `computeHabitMetricsAndSeries` generates 14/30-day progress chart series, partial value completion percentages (`todayValue / targetValue`), and non-shaming missed scheduled-date detection.
+- **Editable & Rejectable AI Recommendations:** `GET /api/v1/habits/intelligence` and `GET /api/v1/goals/intelligence` produce realistic starter habits, supportive frequency/target adjustments (never shaming users), multi-milestone breakdowns, goal-linked task suggestions, timeline adjustments, and factual 7-day progress summaries. Users can modify fields or reject (`POST .../intelligence/reject`) any recommendation cleanly.
