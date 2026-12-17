@@ -54,6 +54,8 @@ interface TaskItem {
   actualMinutes: number | null;
   dueAt: string | null;
   isOverdue: boolean;
+  workflowSpace?: string;
+  personaTag?: string | null;
   recurringRuleId: string | null;
   categoryId: string | null;
   projectId: string | null;
@@ -76,6 +78,8 @@ export default function TasksPage() {
   const [priorityFilter, setPriorityFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
+  const [spaceFilter, setSpaceFilter] = useState('');
+  const [personaTagFilter, setPersonaTagFilter] = useState('');
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'dueAt' | 'priority' | 'createdAt' | 'title'>('dueAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -96,6 +100,8 @@ export default function TasksPage() {
   const [estimatedMinutes, setEstimatedMinutes] = useState('45');
   const [dueAt, setDueAt] = useState('');
   const [recurFreq, setRecurFreq] = useState('');
+  const [workflowSpace, setWorkflowSpace] = useState<'PERSONAL' | 'PROFESSIONAL'>('PERSONAL');
+  const [personaTag, setPersonaTag] = useState('');
   const [creating, setCreating] = useState(false);
 
   // Edit & Subtasks modal
@@ -123,6 +129,8 @@ export default function TasksPage() {
       if (priorityFilter) params.set('priority', priorityFilter);
       if (categoryFilter) params.set('categoryId', categoryFilter);
       if (projectFilter) params.set('projectId', projectFilter);
+      if (spaceFilter) params.set('workflowSpace', spaceFilter);
+      if (personaTagFilter) params.set('personaTag', personaTagFilter);
       if (overdueOnly) params.set('overdueOnly', 'true');
       params.set('sortBy', sortBy);
       params.set('sortOrder', sortOrder);
@@ -149,6 +157,8 @@ export default function TasksPage() {
     priorityFilter,
     categoryFilter,
     projectFilter,
+    spaceFilter,
+    personaTagFilter,
     overdueOnly,
     sortBy,
     sortOrder,
@@ -179,6 +189,8 @@ export default function TasksPage() {
           priority,
           categoryId: categoryId || undefined,
           projectId: projectId || undefined,
+          workflowSpace,
+          personaTag: personaTag || undefined,
           estimatedMinutes: Number(estimatedMinutes) || 30,
           dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
           ...(recurFreq
@@ -414,6 +426,31 @@ export default function TasksPage() {
                 <option value="WEEKLY">Weekly</option>
                 <option value="MONTHLY">Monthly</option>
               </Select>
+              <Select
+                label="Workflow Space"
+                value={workflowSpace}
+                onChange={(e) => setWorkflowSpace(e.target.value as 'PERSONAL' | 'PROFESSIONAL')}
+              >
+                <option value="PERSONAL">Personal</option>
+                <option value="PROFESSIONAL">Work / Study / Client</option>
+              </Select>
+              <Select
+                label="Persona Item Type"
+                value={personaTag}
+                onChange={(e) => setPersonaTag(e.target.value)}
+              >
+                <option value="">Standard Task</option>
+                <option value="LECTURE">Lecture (Student)</option>
+                <option value="ASSIGNMENT">Assignment (Student)</option>
+                <option value="EXAM">Exam (Student)</option>
+                <option value="REVISION">Revision / Study (Student)</option>
+                <option value="MEETING">Meeting (Work / Client)</option>
+                <option value="TEAM_COMMITMENT">Team Commitment (Employee)</option>
+                <option value="DELIVERABLE">Client Deliverable (Freelancer)</option>
+                <option value="CLIENT_DEADLINE">Client Deadline (Freelancer)</option>
+                <option value="BUSINESS_TASK">Business Task (Entrepreneur)</option>
+                <option value="APPOINTMENT">Appointment (General)</option>
+              </Select>
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setShowCreate(false)}>
@@ -492,6 +529,34 @@ export default function TasksPage() {
                 {p.name}
               </option>
             ))}
+          </select>
+          <select
+            aria-label="Filter by workflow space"
+            value={spaceFilter}
+            onChange={(e) => setSpaceFilter(e.target.value)}
+            className="rounded-lg border border-df-border bg-df-bg px-3 py-1.5 text-sm"
+          >
+            <option value="">All Spaces (Combined)</option>
+            <option value="PERSONAL">Personal Only</option>
+            <option value="PROFESSIONAL">Work / Study Only</option>
+          </select>
+          <select
+            aria-label="Filter by persona item type"
+            value={personaTagFilter}
+            onChange={(e) => setPersonaTagFilter(e.target.value)}
+            className="rounded-lg border border-df-border bg-df-bg px-3 py-1.5 text-sm"
+          >
+            <option value="">All Item Types</option>
+            <option value="ASSIGNMENT">Assignment</option>
+            <option value="LECTURE">Lecture</option>
+            <option value="EXAM">Exam</option>
+            <option value="REVISION">Revision</option>
+            <option value="MEETING">Meeting</option>
+            <option value="TEAM_COMMITMENT">Team Commitment</option>
+            <option value="DELIVERABLE">Deliverable</option>
+            <option value="CLIENT_DEADLINE">Client Deadline</option>
+            <option value="BUSINESS_TASK">Business Task</option>
+            <option value="APPOINTMENT">Appointment</option>
           </select>
           <select
             aria-label="Sort tasks by"
@@ -583,6 +648,16 @@ export default function TasksPage() {
                         {t.project && (
                           <span className="rounded bg-df-bg px-2 py-0.5 text-[11px] text-df-muted">
                             {t.project.name}
+                          </span>
+                        )}
+                        {t.workflowSpace === 'PROFESSIONAL' && (
+                          <span className="rounded bg-df-primary/10 px-2 py-0.5 text-[11px] font-medium text-df-primary">
+                            Work/Study
+                          </span>
+                        )}
+                        {t.personaTag && (
+                          <span className="rounded bg-df-secondary/10 px-2 py-0.5 text-[11px] font-medium text-df-secondary">
+                            {t.personaTag}
                           </span>
                         )}
                         {t.recurringRuleId && (

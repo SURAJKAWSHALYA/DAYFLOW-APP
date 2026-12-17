@@ -23,7 +23,7 @@ DAYFLOW uses a **modular three-tier client–API–database architecture**:
 │  Canonical Directory: backend/                                       │
 │  • Global ValidationPipe (whitelist, forbidNonWhitelisted)           │
 │  • Global ThrottlerGuard + Helmet + CORS + @Cron Scheduler           │
-│  • 20 Feature Modules + Pure Domain Utilities (common/domain/)       │
+│  • 21 Feature Modules + Pure Domain Utilities (common/domain/)       │
 └──────────────────────────────────┬───────────────────────────────────┘
                                    │ Prisma ORM 6.5
 ┌──────────────────────────────────▼───────────────────────────────────┐
@@ -58,6 +58,7 @@ DAYFLOW uses a **modular three-tier client–API–database architecture**:
 | `email-intelligence` | Incremental email sync, categorization, 12-step commitment/event extraction & approval triage | `GET/POST /email-intelligence/*`, `POST /email-intelligence/webhooks/{gmail,outlook}` |
 | `calendar-sync` | Two-way Google Calendar & Microsoft Outlook external event sync, conflicts & webhooks | `GET/POST/PATCH/DELETE /calendar-sync/*`, `POST /calendar-sync/webhooks/{google,microsoft}` |
 | `proactive` | 12-signal proactive briefing engine, feedback learning, quiet-hours delivery & approval-gated slot booking | `GET /proactive/briefing`, `POST /proactive/recommendations/:id/{feedback,apply}`, `PATCH /proactive/preferences` |
+| `personas` | Configurable multi-persona productivity modes (`GENERAL`, `STUDENT`, `EMPLOYEE`, `FREELANCER`, `ENTREPRENEUR`), workflow separation & student attendance | `GET /personas/{config,overview}`, `PATCH /personas/mode`, `GET/POST/DELETE /personas/attendance` |
 
 ### Pure Domain Layer (`backend/src/common/domain/` & Filters/Interceptors)
 Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
@@ -84,4 +85,6 @@ Framework-agnostic, unit-tested business logic and cross-cutting HTTP layers:
 ## 4. Phase 10–11 & Extensible Roadmap Architecture
 
 - **Centralized AI Module (`backend/src/ai/`):** Implemented in Phase 10 with persistent `AiConversation`, `AiMessage`, `AiActionProposal`, and `AiToolExecutionLog` models. Uses `AiProviderService` (Gemini, OpenAI-compatible, or local deterministic fallback) and `AiToolsService` delegating strictly to existing NestJS services with explicit preview/approval before write actions execute.
+- **Smart Integration Center (`backend/src/integrations/`):** Implemented in Phase 11 with extensible `IntegrationProviderAdapter` adapters (`GmailProviderAdapter`, `GoogleCalendarProviderAdapter`, `MicrosoftOutlookProviderAdapter`, `MicrosoftCalendarProviderAdapter`) and planned adapter slots for IMAP/SMTP, CalDAV, Cloud Documents, and Communication Services. Persists connections in `IntegrationConnection`, short-lived PKCE/CSRF state in `IntegrationOAuthState`, and execution history in `IntegrationSyncLog` with AES-256-GCM credential encryption at rest (`backend/src/common/crypto/token-crypto.util.ts`).
+- **Multi-Persona Productivity Modes (`backend/src/personas/`):** Implemented in Phase 16 on top of core `Task`, `TaskSchedule`, `Project`, `Goal`, `Milestone`, `Habit`, `FocusSession`, `TimeLog`, `Note`, and `AttendanceRecord` entities (`WorkflowSpace`: `PERSONAL` vs `PROFESSIONAL`; default `GENERAL` persona so student mode is opt-in; combined personal + work/academic workflows supported across Dashboard, Tasks, Projects, Settings, Notifications, and AI).
 - **Smart Integration Center (`backend/src/integrations/`):** Implemented in Phase 11 with extensible `IntegrationProviderAdapter` adapters (`GmailProviderAdapter`, `GoogleCalendarProviderAdapter`, `MicrosoftOutlookProviderAdapter`, `MicrosoftCalendarProviderAdapter`) and planned adapter slots for IMAP/SMTP, CalDAV, Cloud Documents, and Communication Services. Persists connections in `IntegrationConnection`, short-lived PKCE/CSRF state in `IntegrationOAuthState`, and execution history in `IntegrationSyncLog` with AES-256-GCM credential encryption at rest (`backend/src/common/crypto/token-crypto.util.ts`).

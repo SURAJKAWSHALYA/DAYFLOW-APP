@@ -128,6 +128,7 @@ export class AiProviderService implements AiProvider {
       timezone: input.timezone,
       timeFormat: input.timeFormat,
       weekStartsOn: input.weekStartsOn,
+      ...(input.speechLanguage ? { preferredReplyLanguage: input.speechLanguage } : {}),
       untrustedUserMessage: input.message,
       snapshot: input.userSnapshot,
     });
@@ -204,6 +205,7 @@ export class AiProviderService implements AiProvider {
               timezone: input.timezone,
               timeFormat: input.timeFormat,
               weekStartsOn: input.weekStartsOn,
+              ...(input.speechLanguage ? { preferredReplyLanguage: input.speechLanguage } : {}),
               untrustedUserMessage: input.message,
               snapshot: input.userSnapshot,
             }),

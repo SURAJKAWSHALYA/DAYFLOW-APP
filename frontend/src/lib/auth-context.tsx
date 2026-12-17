@@ -18,6 +18,9 @@ export interface UserProfile {
     dailyFocusTarget: number;
     workDayStart: string;
     workDayEnd: string;
+    activePersona?: 'GENERAL' | 'STUDENT' | 'EMPLOYEE' | 'FREELANCER' | 'ENTREPRENEUR';
+    enabledPersonas?: string[];
+    workflowSpaceFilter?: 'ALL' | 'PERSONAL' | 'PROFESSIONAL';
   };
   notificationPreferences?: {
     dailyPlanningEnabled: boolean;

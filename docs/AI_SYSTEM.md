@@ -107,3 +107,17 @@ On provider timeouts, HTTP `429` rate limits, or upstream errors, `AiProviderSer
 - **Feedback Learning & Real Usefulness Metrics:** Users rate recommendations with `HELPFUL`, `NOT_HELPFUL`, or `DISMISSED`. `ProactivePreference.typeFeedbackStats` records per-type counts and suppresses non-`CRITICAL` types once `notHelpful >= 2 && helpful === 0`. Usefulness (`helpfulRatePercentage`) is calculated strictly from real explicit user ratings, never fabricated AI accuracy scores.
 - **Notification & Quiet-Hours Compliance:** The 10-minute `@Cron` job respects `NotificationPreference.overdueAlertsEnabled`, `notifyHighPriorityOnly`, and routes proactive notifications through `NotificationsService.createIdempotentNotification` so quiet hours queue alerts as `PENDING` instead of disturbing the user.
 - **Hybrid Automation Guardrail:** Important schedule modifications always require explicit approval (`POST /api/v1/proactive/recommendations/:id/apply`). Only low-risk empty focus-slot booking (`autoBookFocusSlots`) can be explicitly opted into via `PATCH /api/v1/proactive/preferences`.
+
+---
+
+## 7. Voice-Enabled AI Interface (Phase 17)
+
+`Voice` is an optional frontend + guardrailed API interface layered onto the existing `AiModule` (`POST /api/v1/ai/chat`, `POST /api/v1/ai/chat/stream`, `POST /api/v1/ai/proposals/:id/approve`), reusing all core task, schedule, planner, reminder, and notification services.
+
+- **Modular Browser Integration (`frontend/src/lib/voice-service.ts`):**
+  - Uses Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) and `window.speechSynthesis` (`SpeechSynthesisUtterance`) with selectable `speechLanguage` (`en-US`, `en-GB`, `si-LK`, `ta-IN`, `es-ES`, `fr-FR`, `de-DE`, `hi-IN`, `ja-JP`).
+  - Checks `getVoiceCapabilities()` dynamically; when browser speech services are unavailable or microphone permission is denied, the Assistant continues operating seamlessly via text fallback.
+  - **No Audio Recording Persistence:** `requestExplicitMicPermission()` requests microphone access strictly on explicit user gesture and immediately stops all media tracks; raw audio streams/recordings are never saved client-side or uploaded to the backend.
+- **Safety, Uncertain Speech Protection & Authorization Parity:**
+  - Frontend displays live recording indicators (`Listening`), explicit cancellation (`Cancel Recording`), and a **Verify Recognized Speech** review card before sending sensitive commands or low-confidence (`< 0.72`) speech.
+  - Backend (`AiChatDto` + `AiService.chat`) accepts optional `inputMode` (`TEXT` | `VOICE`), `speechConfidence` (`0..1`), and `speechLanguage`. If `inputMode === 'VOICE'` and `speechConfidence < 0.70`, write/sensitive proposals are withheld automatically (`voiceSafetyBlocked: true`) until the user confirms via text. High-confidence voice commands for tasks, schedules, daily planning, or reminders still create `PENDING` `AiActionProposal` previews subject to explicit user approval and `userId` ownership checks.

@@ -72,6 +72,10 @@ export interface AiProviderMeta {
   latencyMs: number;
   fallbackUsed: boolean;
   fallbackReason?: string;
+  inputMode?: 'TEXT' | 'VOICE';
+  speechConfidence?: number;
+  speechLanguage?: string;
+  voiceSafetyBlocked?: boolean;
 }
 
 export interface AiPlanTurnInput {
@@ -80,6 +84,9 @@ export interface AiPlanTurnInput {
   timeFormat: string;
   weekStartsOn: string;
   message: string;
+  inputMode?: 'TEXT' | 'VOICE';
+  speechConfidence?: number;
+  speechLanguage?: string;
   history: Array<{ role: string; content: string }>;
   userSnapshot?: {
     tasks: Array<{ id: string; title: string; status: string; priority: string; dueAt: string | null }>;

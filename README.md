@@ -72,7 +72,7 @@ copy backend\.env.example backend\.env
 copy frontend\.env.example frontend\.env.local
 ```
 
-Update `backend/.env` with your `DATABASE_URL` and secure `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` values (32+ characters). For integration tests, create a separate `dayflow_test` database and configure `TEST_DATABASE_URL`.
+Update `backend/.env` with your `DATABASE_URL` and secure `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` values (32+ characters).
 
 ### 3. Run Database Migrations & Optional Demo Seed
 ```powershell

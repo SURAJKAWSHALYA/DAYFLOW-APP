@@ -18,6 +18,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
+import { PersonaWorkspacePanel } from '@/components/PersonaWorkspacePanel';
 import { ProactiveBriefingPanel } from '@/components/ProactiveBriefingPanel';
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader, useToast } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
@@ -299,6 +300,9 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
+
+            {/* Multi-Persona Adaptive Productivity Workspace (Phase 16) */}
+            <PersonaWorkspacePanel onPersonaChanged={loadDashboard} />
 
             {/* AI Insights (Facts vs Recommendations) */}
             {data.aiInsights.length > 0 && (

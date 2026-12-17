@@ -63,6 +63,8 @@ export class TasksService {
       ...(query.status ? { status: query.status } : {}),
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.planningTier ? { planningTier: query.planningTier } : {}),
+      ...(query.workflowSpace ? { workflowSpace: query.workflowSpace } : {}),
+      ...(query.personaTag ? { personaTag: query.personaTag } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(query.goalId ? { goalId: query.goalId } : {}),
@@ -208,6 +210,8 @@ export class TasksService {
           priority: dto.priority ?? 'MEDIUM',
           status: dto.status ?? 'PENDING',
           planningTier: dto.planningTier,
+          workflowSpace: (dto.workflowSpace ?? 'PERSONAL') as never,
+          personaTag: dto.personaTag?.trim() || null,
           categoryId: dto.categoryId,
           projectId: dto.projectId,
           goalId: dto.goalId,
@@ -223,8 +227,9 @@ export class TasksService {
         },
       });
 
+      let createdReminder: Awaited<ReturnType<typeof tx.taskReminder.create>> | null = null;
       if (dto.remindAt) {
-        await tx.taskReminder.create({
+        createdReminder = await tx.taskReminder.create({
           data: {
             taskId: task.id,
             remindAt: new Date(dto.remindAt),
@@ -247,7 +252,9 @@ export class TasksService {
         });
       }
 
-      return task;
+      return createdReminder
+        ? { ...task, reminders: [...(task.reminders ?? []), createdReminder] }
+        : task;
     });
 
     return this.withDerivedFields(created);
@@ -291,6 +298,8 @@ export class TasksService {
       dto.notes !== undefined ||
       dto.priority !== undefined ||
       dto.planningTier !== undefined ||
+      dto.workflowSpace !== undefined ||
+      dto.personaTag !== undefined ||
       dto.categoryId !== undefined ||
       dto.projectId !== undefined ||
       dto.goalId !== undefined ||
@@ -311,6 +320,12 @@ export class TasksService {
             ? { status: dto.status }
             : {}),
           ...(dto.planningTier !== undefined ? { planningTier: dto.planningTier } : {}),
+          ...(dto.workflowSpace !== undefined
+            ? { workflowSpace: dto.workflowSpace as never }
+            : {}),
+          ...(dto.personaTag !== undefined
+            ? { personaTag: dto.personaTag ? dto.personaTag.trim() : null }
+            : {}),
           ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
           ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
           ...(dto.goalId !== undefined ? { goalId: dto.goalId } : {}),

@@ -682,5 +682,134 @@ describe('DAYFLOW Real-DB Integration & E2E Journeys (dayflow_test)', () => {
       .expect(200);
     expect(prefRes.body.autoBookFocusSlots).toBe(true);
     expect(prefRes.body.notifyHighPriorityOnly).toBe(false);
+
+    // 16. Multi-Persona Productivity Modes: default GENERAL, combined workflows, student attendance, freelancer tracking & IDOR isolation
+    const initialPersonaCfg = await request(app.getHttpServer())
+      .get('/api/v1/personas/config')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(initialPersonaCfg.body.activePersona).toBe('GENERAL');
+
+    // Create a Student subject project + assignment + personal errand to verify workflow separation
+    const subjectProj = await request(app.getHttpServer())
+      .post('/api/v1/projects')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        name: 'Distributed Systems CS401',
+        workflowSpace: 'PROFESSIONAL',
+        projectKind: 'SUBJECT',
+        metadataJson: { moduleCode: 'CS401' },
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        title: 'Submit Raft Consensus Assignment',
+        priority: 'HIGH',
+        workflowSpace: 'PROFESSIONAL',
+        personaTag: 'ASSIGNMENT',
+        projectId: subjectProj.body.id,
+        estimatedMinutes: 90,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        title: 'Renew Gym Membership',
+        priority: 'LOW',
+        workflowSpace: 'PERSONAL',
+        personaTag: 'PERSONAL_ERRAND',
+      })
+      .expect(201);
+
+    // Switch User A to STUDENT while keeping GENERAL combined + seed starter categories
+    const modeRes = await request(app.getHttpServer())
+      .patch('/api/v1/personas/mode')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        activePersona: 'STUDENT',
+        enabledPersonas: ['STUDENT', 'GENERAL'],
+        workflowSpaceFilter: 'ALL',
+        seedStarterCategories: true,
+      })
+      .expect(200);
+    expect(modeRes.body.activePersona).toBe('STUDENT');
+    expect(modeRes.body.enabledPersonas).toEqual(expect.arrayContaining(['STUDENT', 'GENERAL']));
+
+    // Record student attendance linked to subject project
+    const attRes = await request(app.getHttpServer())
+      .post('/api/v1/personas/attendance')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        courseTitle: 'CS401 Lecture 12',
+        subjectProjectId: subjectProj.body.id,
+        sessionDate: '2026-12-17',
+        status: 'PRESENT',
+      })
+      .expect(201);
+    expect(attRes.body.status).toBe('PRESENT');
+
+    // User B cannot delete User A's attendance record
+    await request(app.getHttpServer())
+      .delete(`/api/v1/personas/attendance/${attRes.body.id}`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(404);
+
+    // Verify persona overview returns all 5 persona projections + separation counts + student attendance %
+    const personaOverview = await request(app.getHttpServer())
+      .get('/api/v1/personas/overview')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(personaOverview.body.activePersona).toBe('STUDENT');
+    expect(personaOverview.body.separation.professional.openCount).toBeGreaterThanOrEqual(1);
+    expect(personaOverview.body.separation.personal.openCount).toBeGreaterThanOrEqual(1);
+    expect(personaOverview.body.personaViews.STUDENT.attendance.attendanceRatePercentage).toBe(100);
+    expect(personaOverview.body.personaViews.STUDENT.assignments.length).toBeGreaterThanOrEqual(1);
+
+    // 17. Voice-Enabled AI: uncertain speech withheld vs high-confidence voice reminder + explicit approval & IDOR protection
+    const lowConfidenceVoice = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        message: 'Add a task for tomorrow.',
+        inputMode: 'VOICE',
+        speechConfidence: 0.42,
+        speechLanguage: 'en-US',
+      })
+      .expect(200);
+    expect(lowConfidenceVoice.body.proposals).toHaveLength(0);
+    expect(lowConfidenceVoice.body.providerMeta.voiceSafetyBlocked).toBe(true);
+
+    const voiceReminderChat = await request(app.getHttpServer())
+      .post('/api/v1/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        conversationId: lowConfidenceVoice.body.conversationId,
+        message: 'Remind me to prepare for my meeting.',
+        inputMode: 'VOICE',
+        speechConfidence: 0.94,
+        speechLanguage: 'en-US',
+      })
+      .expect(200);
+    expect(voiceReminderChat.body.proposals).toHaveLength(1);
+    const voiceProposalId = voiceReminderChat.body.proposals[0].id as string;
+
+    // User B cannot approve User A's voice-generated proposal
+    await request(app.getHttpServer())
+      .post(`/api/v1/ai/proposals/${voiceProposalId}/approve`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .expect(404);
+
+    // User A approves proposal and creates the real task + reminder
+    const approvedVoice = await request(app.getHttpServer())
+      .post(`/api/v1/ai/proposals/${voiceProposalId}/approve`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect(approvedVoice.body.proposal.status).toBe('EXECUTED');
+    expect(approvedVoice.body.proposal.resultJson.reminders.length).toBeGreaterThanOrEqual(1);
   });
 });

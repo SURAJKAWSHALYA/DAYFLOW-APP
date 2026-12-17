@@ -54,6 +54,7 @@ export class GoalsService {
         title: dto.title.trim(),
         description: dto.description,
         goalType: dto.goalType as never,
+        workflowSpace: (dto.workflowSpace ?? 'PERSONAL') as never,
         startDate: dto.startDate ? new Date(dto.startDate) : null,
         targetDate: dto.targetDate ? new Date(dto.targetDate) : null,
       },
@@ -72,6 +73,9 @@ export class GoalsService {
         ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.goalType !== undefined && { goalType: dto.goalType as never }),
         ...(dto.status !== undefined && { status: dto.status as never }),
+        ...(dto.workflowSpace !== undefined && {
+          workflowSpace: dto.workflowSpace as never,
+        }),
         ...(dto.targetDate !== undefined && {
           targetDate: dto.targetDate ? new Date(dto.targetDate) : null,
         }),

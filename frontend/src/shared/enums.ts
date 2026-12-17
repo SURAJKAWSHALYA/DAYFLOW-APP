@@ -120,3 +120,23 @@ export enum PushDeliveryStatus {
   SKIPPED = 'SKIPPED',
   FAILED = 'FAILED',
 }
+
+export enum PersonaMode {
+  GENERAL = 'GENERAL',
+  STUDENT = 'STUDENT',
+  EMPLOYEE = 'EMPLOYEE',
+  FREELANCER = 'FREELANCER',
+  ENTREPRENEUR = 'ENTREPRENEUR',
+}
+
+export enum WorkflowSpace {
+  PERSONAL = 'PERSONAL',
+  PROFESSIONAL = 'PROFESSIONAL',
+}
+
+export enum AttendanceStatus {
+  PRESENT = 'PRESENT',
+  ABSENT = 'ABSENT',
+  EXCUSED = 'EXCUSED',
+  LATE = 'LATE',
+}

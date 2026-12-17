@@ -4,6 +4,7 @@ import {
   RecurrenceFrequency,
   TaskPriority,
   TaskStatus,
+  WorkflowSpace,
 } from '../shared';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -78,6 +79,17 @@ export class CreateTaskDto {
   @IsOptional()
   @IsEnum(PlanningTier)
   planningTier?: PlanningTier;
+
+  @ApiPropertyOptional({ enum: WorkflowSpace, default: WorkflowSpace.PERSONAL })
+  @IsOptional()
+  @IsEnum(WorkflowSpace)
+  workflowSpace?: WorkflowSpace;
+
+  @ApiPropertyOptional({ example: 'ASSIGNMENT' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  personaTag?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -155,6 +167,15 @@ export class UpdateTaskDto {
   @IsOptional()
   @IsEnum(PlanningTier)
   planningTier?: PlanningTier | null;
+
+  @IsOptional()
+  @IsEnum(WorkflowSpace)
+  workflowSpace?: WorkflowSpace;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  personaTag?: string | null;
 
   @IsOptional()
   @IsUUID()
@@ -260,6 +281,15 @@ export class ListTasksQueryDto {
   @IsOptional()
   @IsEnum(PlanningTier)
   planningTier?: PlanningTier;
+
+  @IsOptional()
+  @IsEnum(WorkflowSpace)
+  workflowSpace?: WorkflowSpace;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  personaTag?: string;
 
   @IsOptional()
   @IsIn(['dueAt', 'priority', 'createdAt', 'title'])

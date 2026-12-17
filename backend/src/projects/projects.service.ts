@@ -95,6 +95,9 @@ export class ProjectsService {
         name: dto.name.trim(),
         description: dto.description,
         status: dto.status as never,
+        workflowSpace: (dto.workflowSpace ?? 'PERSONAL') as never,
+        projectKind: dto.projectKind?.trim() || null,
+        ...(dto.metadataJson !== undefined ? { metadataJson: dto.metadataJson as never } : {}),
         startDate: dto.startDate ? new Date(dto.startDate) : null,
         deadline: dto.deadline ? new Date(dto.deadline) : null,
         notes: dto.notes,
@@ -118,6 +121,11 @@ export class ProjectsService {
         ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.goalId !== undefined && { goalId: dto.goalId }),
         ...(dto.status !== undefined && { status: dto.status as never }),
+        ...(dto.workflowSpace !== undefined && { workflowSpace: dto.workflowSpace as never }),
+        ...(dto.projectKind !== undefined && {
+          projectKind: dto.projectKind ? dto.projectKind.trim() : null,
+        }),
+        ...(dto.metadataJson !== undefined && { metadataJson: dto.metadataJson as never }),
         ...(dto.startDate !== undefined && {
           startDate: dto.startDate ? new Date(dto.startDate) : null,
         }),

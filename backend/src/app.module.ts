@@ -18,6 +18,7 @@ import { IntegrationsModule } from './integrations/integrations.module';
 import { NotesModule } from './notes/notes.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PlanningModule } from './planning/planning.module';
+import { PersonasModule } from './personas/personas.module';
 import { ProactiveModule } from './proactive/proactive.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProjectsModule } from './projects/projects.module';
@@ -44,6 +45,7 @@ import { UsersModule } from './users/users.module';
     SchedulesModule,
     CalendarSyncModule,
     PlanningModule,
+    PersonasModule,
     ProactiveModule,
     FocusModule,
     HabitsModule,

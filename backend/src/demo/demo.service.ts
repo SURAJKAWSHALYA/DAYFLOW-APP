@@ -1045,6 +1045,7 @@ export class DemoService {
       await tx.aiMessage.deleteMany({ where: { userId: uid } });
       await tx.aiConversation.deleteMany({ where: { userId: uid } });
       await tx.notification.deleteMany({ where: { userId: uid } });
+      await tx.attendanceRecord.deleteMany({ where: { userId: uid } });
       await tx.taskReminder.deleteMany({ where: { task: { userId: uid } } });
       await tx.taskSchedule.deleteMany({ where: { userId: uid } });
       await tx.timeLog.deleteMany({ where: { userId: uid } });

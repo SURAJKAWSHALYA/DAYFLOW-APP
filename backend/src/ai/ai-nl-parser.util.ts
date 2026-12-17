@@ -481,8 +481,12 @@ export function planDeterministicTurn(input: AiPlanTurnInput): {
     return { readTools, actionProposals, suggestions, intentSummary: 'goals' };
   }
 
-  // 12. Notifications
-  if (/\b(notification|reminder|alert)s?\b/.test(lower)) {
+  // 12. List or Snooze Notifications / Alerts (skip creation commands like "create/set/add reminder")
+  if (
+    /\b(notification|reminder|alert)s?\b/.test(lower) &&
+    !/\b(create|add|set|new|make)\b/.test(lower) &&
+    !/\bremind\s+me\b/.test(lower)
+  ) {
     readTools.push({ toolName: 'listNotifications', args: {} });
     const latest = input.userSnapshot?.notifications?.[0];
     if (latest && /\bsnooze\b/.test(lower)) {
@@ -514,40 +518,58 @@ export function planDeterministicTurn(input: AiPlanTurnInput): {
     }
   }
 
-  // 14. Create Task (e.g. "Create a task to finish my assignment tomorrow.")
-  if (/\b(create|add|new|remind me to|need to)\b/.test(lower)) {
+  // 14. Create Task or Reminder (e.g. "Add a task for tomorrow.", "Remind me to prepare for my meeting.")
+  if (
+    /\b(create|add|new|set|remind me|need to)\b/.test(lower) &&
+    (/\btask\b|\bremind\b|\breminder\b|\bneed to\b/.test(lower) || !/\b(show|list|what|check|get)\b/.test(lower))
+  ) {
+    const isReminderRequest = /\b(remind me|reminder)\b/.test(lower);
     const rawBody =
       text
-        .replace(/^(?:please\s+)?(?:create|add|make)\s+(?:a\s+)?(?:new\s+)?task\s+(?:to|for|called|named)?\s*/i, '')
-        .replace(/^(?:remind me to|i need to)\s+/i, '')
+        .replace(/^(?:please\s+)?(?:create|add|make|set)\s+(?:a\s+)?(?:new\s+)?(?:task|reminder)\s+(?:to|for|about|called|named)?\s*/i, '')
+        .replace(/^(?:please\s+)?(?:remind me(?:\s+to)?|i need to)\s+/i, '')
         .trim() || text;
-    const title = toSentenceTitle(rawBody) || 'New Task';
+    const title =
+      toSentenceTitle(rawBody) ||
+      (isReminderRequest ? 'Scheduled Reminder' : 'New Task');
     const dateStr = resolveRelativeLocalDate(text, tz);
     const time = extractTimeOfDay(text);
     const priority = extractPriority(text) ?? 'MEDIUM';
     const estimatedMinutes = extractDurationMinutes(text) ?? 30;
-    const dueAt = dateStr
-      ? localDateTimeToUtc(dateStr, time?.hhmm ?? '17:00', tz).toISOString()
+    const effectiveDate = dateStr ?? (isReminderRequest || time ? todayLocal : null);
+    const dueAt = effectiveDate
+      ? localDateTimeToUtc(effectiveDate, time?.hhmm ?? '17:00', tz).toISOString()
+      : undefined;
+    const remindAt = isReminderRequest
+      ? dueAt ??
+        new Date(Date.now() + 60 * 60_000).toISOString()
       : undefined;
 
     readTools.push({ toolName: 'listProjects', args: {} });
     actionProposals.push({
       toolName: 'createTask',
-      summary: `Create task "${title}"${dateStr ? ` due ${dateStr}` : ''} (${priority})`,
+      summary: `${isReminderRequest ? 'Create task & reminder' : 'Create task'} "${title}"${effectiveDate ? ` due ${effectiveDate}` : ''} (${priority})`,
       args: {
         title,
         priority,
         estimatedMinutes,
         ...(dueAt ? { dueAt } : {}),
+        ...(remindAt ? { remindAt } : {}),
       },
       preview: {
         title,
         priority,
         estimatedMinutes,
-        ...(dueAt ? { dueAt, localDate: dateStr, timezone: tz } : {}),
+        ...(dueAt ? { dueAt, localDate: effectiveDate, timezone: tz } : {}),
+        ...(remindAt ? { remindAt } : {}),
       },
     });
-    return { readTools, actionProposals, suggestions, intentSummary: 'create_task' };
+    return {
+      readTools,
+      actionProposals,
+      suggestions,
+      intentSummary: isReminderRequest ? 'create_reminder' : 'create_task',
+    };
   }
 
   // Default contextual overview

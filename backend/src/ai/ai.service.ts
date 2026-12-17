@@ -18,6 +18,8 @@ import {
   AiWriteToolName,
 } from './ai.types';
 
+const UNCERTAIN_VOICE_CONFIDENCE_THRESHOLD = 0.7;
+
 @Injectable()
 export class AiService {
   constructor(
@@ -176,7 +178,13 @@ export class AiService {
   async chat(
     userId: string,
     timezone: string,
-    dto: { conversationId?: string; message: string },
+    dto: {
+      conversationId?: string;
+      message: string;
+      inputMode?: 'TEXT' | 'VOICE';
+      speechConfidence?: number;
+      speechLanguage?: string;
+    },
     onStatus?: (statusText: string) => void,
   ) {
     const userRecord = await this.prisma.user.findUnique({
@@ -229,13 +237,30 @@ export class AiService {
       timeFormat,
       weekStartsOn,
       message: dto.message.trim(),
+      inputMode: dto.inputMode,
+      speechConfidence: dto.speechConfidence,
+      speechLanguage: dto.speechLanguage,
       history: recentMessages.reverse(),
       userSnapshot: snapshot,
     });
 
     const retrievedData: AiRetrievedFact[] = [];
     const suggestions = [...plan.suggestions];
-    const proposalsDraft: AiActionProposalDraft[] = [...plan.actionProposals];
+    let proposalsDraft: AiActionProposalDraft[] = [...plan.actionProposals];
+    let voiceSafetyBlocked = false;
+
+    const isUncertainVoice =
+      dto.inputMode === 'VOICE' &&
+      typeof dto.speechConfidence === 'number' &&
+      dto.speechConfidence < UNCERTAIN_VOICE_CONFIDENCE_THRESHOLD;
+
+    if (isUncertainVoice && proposalsDraft.length > 0) {
+      proposalsDraft = [];
+      voiceSafetyBlocked = true;
+      suggestions.unshift(
+        `Uncertain speech (${Math.round((dto.speechConfidence ?? 0) * 100)}% confidence): withheld sensitive/write actions for recognized text "${dto.message.trim()}". Review or type your command to confirm.`,
+      );
+    }
 
     for (const call of plan.readTools) {
       onStatus?.(`Retrieving ${call.toolName}...`);
@@ -259,7 +284,7 @@ export class AiService {
 
     // If user asked to plan tomorrow and we got getDailyPlannerOverview, build concrete schedule proposal
     const plannerFact = retrievedData.find((f) => f.toolName === 'getDailyPlannerOverview');
-    if (plannerFact && proposalsDraft.length === 0) {
+    if (plannerFact && proposalsDraft.length === 0 && !voiceSafetyBlocked) {
       const overview = plannerFact.data as {
         todayLocal: string;
         tomorrowLocal: string;
@@ -324,14 +349,25 @@ export class AiService {
       }
     }
 
-    const replyText =
-      plan.replyText.trim() ||
-      this.composeGroundedReply({
-        timezone: safeTz,
-        retrievedData,
-        suggestions,
-        proposals: proposalsDraft,
-      });
+    const enrichedProviderMeta = {
+      ...plan.providerMeta,
+      ...(dto.inputMode ? { inputMode: dto.inputMode } : {}),
+      ...(typeof dto.speechConfidence === 'number'
+        ? { speechConfidence: dto.speechConfidence }
+        : {}),
+      ...(dto.speechLanguage ? { speechLanguage: dto.speechLanguage } : {}),
+      ...(voiceSafetyBlocked ? { voiceSafetyBlocked: true } : {}),
+    };
+
+    const replyText = voiceSafetyBlocked
+      ? `**Uncertain Speech Detected (${Math.round((dto.speechConfidence ?? 0) * 100)}% confidence):** I recognized *"${dto.message.trim()}"*, so no sensitive task, reminder, or calendar action was queued. Please confirm or edit the text and try again.`
+      : plan.replyText.trim() ||
+        this.composeGroundedReply({
+          timezone: safeTz,
+          retrievedData,
+          suggestions,
+          proposals: proposalsDraft,
+        });
 
     const sections: AiAssistantSections = {
       retrievedData,
@@ -346,7 +382,7 @@ export class AiService {
         role: 'assistant',
         content: replyText,
         sectionsJson: sections as unknown as Prisma.InputJsonValue,
-        providerMeta: plan.providerMeta as unknown as Prisma.InputJsonValue,
+        providerMeta: enrichedProviderMeta as unknown as Prisma.InputJsonValue,
       },
     });
 
@@ -385,7 +421,7 @@ export class AiService {
       },
       proposals,
       sections,
-      providerMeta: plan.providerMeta,
+      providerMeta: enrichedProviderMeta,
     };
   }
 
@@ -567,13 +603,15 @@ export class AiService {
         if (scheds.length === 0 && deadlines.length === 0) {
           parts.push(`No scheduled events or task deadlines found for ${fact.label}.`);
         } else {
-          const lines = scheds.slice(0, 8).map((s) => {
-            const d = toLocalDateString(new Date(s.startAt), timezone);
-            const t1 = toLocalTimeString(new Date(s.startAt), timezone);
-            const t2 = toLocalTimeString(new Date(s.endAt), timezone);
-            return `- ${d} ${t1}–${t2}: ${s.task?.title ?? 'Scheduled Block'}`;
-          });
-          parts.push(`**Retrieved Schedule (${fact.label}):**\n${lines.join('\n')}`);
+          if (scheds.length > 0) {
+            const lines = scheds.slice(0, 8).map((s) => {
+              const d = toLocalDateString(new Date(s.startAt), timezone);
+              const t1 = toLocalTimeString(new Date(s.startAt), timezone);
+              const t2 = toLocalTimeString(new Date(s.endAt), timezone);
+              return `- ${d} ${t1}–${t2}: ${s.task?.title ?? 'Scheduled Block'}`;
+            });
+            parts.push(`**Retrieved Schedule (${fact.label}):**\n${lines.join('\n')}`);
+          }
           if (deadlines.length > 0) {
             parts.push(
               `**Deadlines in Range (${deadlines.length}):** ${deadlines

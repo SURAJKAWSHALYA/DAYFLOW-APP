@@ -119,6 +119,26 @@ enum PushDeliveryStatus {
   FAILED
 }
 
+enum PersonaMode {
+  GENERAL
+  STUDENT
+  EMPLOYEE
+  FREELANCER
+  ENTREPRENEUR
+}
+
+enum WorkflowSpace {
+  PERSONAL
+  PROFESSIONAL
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  EXCUSED
+  LATE
+}
+
 model User {
   id                   String    @id @default(uuid()) @db.Uuid
   authUserId           String?   @unique @map("auth_user_id") @db.Uuid
@@ -164,21 +184,26 @@ model User {
   calendarSyncProposals   CalendarSyncProposal[]
   proactivePreferences    ProactivePreference?
   proactiveRecommendations ProactiveRecommendation[]
+  attendanceRecords       AttendanceRecord[]
 
   @@map("users")
 }
 
 model UserPreference {
-  id               String          @id @default(uuid()) @db.Uuid
-  userId           String          @unique @map("user_id") @db.Uuid
-  theme            ThemePreference @default(SYSTEM)
-  weekStartsOn     String          @default("MONDAY") @map("week_starts_on") @db.VarChar(16)
-  dateFormat       String          @default("YYYY-MM-DD") @map("date_format") @db.VarChar(32)
-  timeFormat       String          @default("24H") @map("time_format") @db.VarChar(8)
-  dailyFocusTarget Int             @default(120) @map("daily_focus_target")
-  workDayStart     String          @default("08:00") @map("work_day_start") @db.VarChar(5)
-  workDayEnd       String          @default("22:00") @map("work_day_end") @db.VarChar(5)
-  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                  String          @id @default(uuid()) @db.Uuid
+  userId              String          @unique @map("user_id") @db.Uuid
+  theme               ThemePreference @default(SYSTEM)
+  weekStartsOn        String          @default("MONDAY") @map("week_starts_on") @db.VarChar(16)
+  dateFormat          String          @default("YYYY-MM-DD") @map("date_format") @db.VarChar(32)
+  timeFormat          String          @default("24H") @map("time_format") @db.VarChar(8)
+  dailyFocusTarget    Int             @default(120) @map("daily_focus_target")
+  workDayStart        String          @default("08:00") @map("work_day_start") @db.VarChar(5)
+  workDayEnd          String          @default("22:00") @map("work_day_end") @db.VarChar(5)
+  activePersona       PersonaMode     @default(GENERAL) @map("active_persona")
+  enabledPersonas     String[]        @default(["GENERAL"]) @map("enabled_personas")
+  workflowSpaceFilter String          @default("ALL") @map("workflow_space_filter") @db.VarChar(20)
+  personaSettings     Json?           @map("persona_settings")
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -237,6 +262,8 @@ model Task {
   priority         TaskPriority  @default(MEDIUM)
   status           TaskStatus    @default(PENDING)
   planningTier     PlanningTier? @map("planning_tier")
+  workflowSpace    WorkflowSpace @default(PERSONAL) @map("workflow_space")
+  personaTag       String?       @map("persona_tag") @db.VarChar(40)
   estimatedMinutes Int?          @map("estimated_minutes")
   actualMinutes    Int?          @map("actual_minutes")
   dueAt            DateTime?     @map("due_at") @db.Timestamptz(6)
@@ -266,6 +293,7 @@ model Task {
 
   @@unique([recurringRuleId, occurrenceDate])
   @@index([userId, status, deletedAt])
+  @@index([userId, workflowSpace, deletedAt])
   @@index([userId, dueAt])
   @@index([categoryId])
   @@index([projectId])
@@ -297,6 +325,7 @@ model TaskSchedule {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  attendanceRecords AttendanceRecord[]
 
   @@index([userId, startAt, endAt])
   @@index([taskId])
@@ -344,39 +373,45 @@ model RecurringRule {
 }
 
 model Project {
-  id          String        @id @default(uuid()) @db.Uuid
-  userId      String        @map("user_id") @db.Uuid
-  goalId      String?       @map("goal_id") @db.Uuid
-  name        String        @db.VarChar(160)
-  description String?       @db.Text
-  status      ProjectStatus @default(ACTIVE)
-  startDate   DateTime?     @map("start_date") @db.Date
-  deadline    DateTime?     @db.Date
-  notes       String?       @db.Text
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  goalId        String?       @map("goal_id") @db.Uuid
+  name          String        @db.VarChar(160)
+  description   String?       @db.Text
+  status        ProjectStatus @default(ACTIVE)
+  workflowSpace WorkflowSpace @default(PERSONAL) @map("workflow_space")
+  projectKind   String?       @map("project_kind") @db.VarChar(40)
+  metadataJson  Json?         @map("metadata_json")
+  startDate     DateTime?     @map("start_date") @db.Date
+  deadline      DateTime?     @db.Date
+  notes         String?       @db.Text
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  goal          Goal?          @relation(fields: [goalId], references: [id], onDelete: SetNull)
-  tasks         Task[]
-  milestones    Milestone[]
-  focusSessions FocusSession[]
-  linkedNotes   Note[]
-  attachments   Attachment[]
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal              Goal?              @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  tasks             Task[]
+  milestones        Milestone[]
+  focusSessions     FocusSession[]
+  linkedNotes       Note[]
+  attachments       Attachment[]
+  attendanceRecords AttendanceRecord[]
 
   @@index([userId, status])
+  @@index([userId, workflowSpace])
   @@map("projects")
 }
 
 model Goal {
-  id          String     @id @default(uuid()) @db.Uuid
-  userId      String     @map("user_id") @db.Uuid
-  title       String     @db.VarChar(200)
-  description String?    @db.Text
-  goalType    GoalType   @default(SHORT_TERM) @map("goal_type")
-  startDate   DateTime?  @map("start_date") @db.Date
-  targetDate  DateTime?  @map("target_date") @db.Date
-  status      GoalStatus @default(ACTIVE)
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  title         String        @db.VarChar(200)
+  description   String?       @db.Text
+  goalType      GoalType      @default(SHORT_TERM) @map("goal_type")
+  workflowSpace WorkflowSpace @default(PERSONAL) @map("workflow_space")
+  startDate     DateTime?     @map("start_date") @db.Date
+  targetDate    DateTime?     @map("target_date") @db.Date
+  status        GoalStatus    @default(ACTIVE)
   createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -979,4 +1014,25 @@ model ProactiveRecommendation {
   @@index([userId, status, localDate])
   @@index([userId, createdAt])
   @@map("proactive_recommendations")
+}
+
+model AttendanceRecord {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  subjectProjectId String?          @map("subject_project_id") @db.Uuid
+  scheduleId       String?          @map("schedule_id") @db.Uuid
+  courseTitle      String           @map("course_title") @db.VarChar(180)
+  sessionDate      DateTime         @map("session_date") @db.Date
+  status           AttendanceStatus @default(PRESENT)
+  notes            String?          @db.Text
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectProject Project?      @relation(fields: [subjectProjectId], references: [id], onDelete: SetNull)
+  schedule       TaskSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@index([userId, sessionDate])
+  @@index([userId, subjectProjectId])
+  @@map("attendance_records")
 }

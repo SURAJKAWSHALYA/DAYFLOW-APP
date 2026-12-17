@@ -296,6 +296,9 @@ export class DashboardService {
       todayLocal,
       timezone: safeTz,
       greetingPeriod,
+      activePersona: (userPrefs as { activePersona?: string } | null)?.activePersona ?? 'GENERAL',
+      workflowSpaceFilter:
+        (userPrefs as { workflowSpaceFilter?: string } | null)?.workflowSpaceFilter ?? 'ALL',
       dailyCompletionPercentage: dailyMetrics.taskCompletionRate,
       dailyTimeCompletionPercentage: dailyMetrics.timeCompletionRate,
       completedTasksCount: dailyMetrics.completedTasks,

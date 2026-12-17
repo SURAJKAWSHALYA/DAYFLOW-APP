@@ -1,8 +1,9 @@
-import { ProjectStatus } from '../shared';
+import { ProjectStatus, WorkflowSpace } from '../shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
   IsEnum,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -41,6 +42,22 @@ export class CreateProjectDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({ enum: WorkflowSpace, default: WorkflowSpace.PERSONAL })
+  @IsOptional()
+  @IsEnum(WorkflowSpace)
+  workflowSpace?: WorkflowSpace;
+
+  @ApiPropertyOptional({ example: 'SUBJECT' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  projectKind?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  metadataJson?: Record<string, unknown>;
 }
 
 export class UpdateProjectDto {
@@ -73,4 +90,17 @@ export class UpdateProjectDto {
   @IsOptional()
   @IsString()
   notes?: string | null;
+
+  @IsOptional()
+  @IsEnum(WorkflowSpace)
+  workflowSpace?: WorkflowSpace;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  projectKind?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  metadataJson?: Record<string, unknown> | null;
 }

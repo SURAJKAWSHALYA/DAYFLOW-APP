@@ -10,6 +10,9 @@ interface ProjectSummary {
   name: string;
   description: string | null;
   status: string;
+  workflowSpace?: string;
+  projectKind?: string | null;
+  metadataJson?: Record<string, unknown> | null;
   deadline: string | null;
   totalTasks: number;
   completedTasks: number;
@@ -25,6 +28,10 @@ export default function ProjectsPage() {
   const [selected, setSelected] = useState<ProjectDetail | null>(null);
   const [name, setName] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [workflowSpace, setWorkflowSpace] = useState<'PERSONAL' | 'PROFESSIONAL'>('PERSONAL');
+  const [projectKind, setProjectKind] = useState('PERSONAL_PROJECT');
+  const [clientOrCode, setClientOrCode] = useState('');
+  const [spaceFilter, setSpaceFilter] = useState<'ALL' | 'PERSONAL' | 'PROFESSIONAL'>('ALL');
 
   const loadProjects = useCallback(async () => {
     const res = await apiFetch<ProjectSummary[]>('/projects');
@@ -43,10 +50,21 @@ export default function ProjectsPage() {
       body: JSON.stringify({
         name: name.trim(),
         deadline: deadline || undefined,
+        workflowSpace,
+        projectKind: projectKind || undefined,
+        ...(clientOrCode.trim()
+          ? {
+              metadataJson:
+                projectKind === 'CLIENT_PROJECT'
+                  ? { clientName: clientOrCode.trim() }
+                  : { moduleCode: clientOrCode.trim() },
+            }
+          : {}),
       }),
     });
     setName('');
     setDeadline('');
+    setClientOrCode('');
     await loadProjects();
   };
 
@@ -77,39 +95,83 @@ export default function ProjectsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Projects</h1>
           <p className="text-sm text-df-muted">
-            Manage academic and personal projects with Kanban boards and milestones.
+            Manage personal, student subjects, work projects, client work, and venture initiatives with Kanban boards and milestones.
           </p>
         </div>
 
         <form
           onSubmit={handleCreate}
-          className="flex flex-col gap-3 rounded-xl border border-df-border bg-df-card p-4 sm:flex-row"
+          className="grid gap-3 rounded-xl border border-df-border bg-df-card p-4 sm:grid-cols-2 lg:grid-cols-5"
         >
           <input
             type="text"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="New project name..."
-            className="flex-1 rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+            placeholder="Project / Subject / Client name..."
+            className="rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm lg:col-span-2"
           />
+          <select
+            aria-label="Project Kind"
+            value={projectKind}
+            onChange={(e) => {
+              const kind = e.target.value;
+              setProjectKind(kind);
+              setWorkflowSpace(kind === 'PERSONAL_PROJECT' ? 'PERSONAL' : 'PROFESSIONAL');
+            }}
+            className="rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+          >
+            <option value="PERSONAL_PROJECT">Personal Project</option>
+            <option value="SUBJECT">Subject / Module (Student)</option>
+            <option value="WORK_PROJECT">Work Project (Employee)</option>
+            <option value="CLIENT_PROJECT">Client Project (Freelancer)</option>
+            <option value="VENTURE">Venture / Business (Entrepreneur)</option>
+          </select>
           <input
-            type="date"
-            value={deadline}
-            onChange={(e) => setDeadline(e.target.value)}
+            type="text"
+            value={clientOrCode}
+            onChange={(e) => setClientOrCode(e.target.value)}
+            placeholder="Client name / Module code..."
             className="rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
           />
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-df-primary px-4 py-2 text-sm font-medium text-white"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Create Project</span>
-          </button>
+          <div className="flex gap-2">
+            <input
+              type="date"
+              value={deadline}
+              onChange={(e) => setDeadline(e.target.value)}
+              className="min-w-0 flex-1 rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-df-primary px-4 py-2 text-sm font-medium text-white"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Create</span>
+            </button>
+          </div>
         </form>
 
+        <div className="flex gap-2 text-xs">
+          {(['ALL', 'PROFESSIONAL', 'PERSONAL'] as const).map((sp) => (
+            <button
+              key={sp}
+              type="button"
+              onClick={() => setSpaceFilter(sp)}
+              className={`rounded-lg px-3 py-1.5 font-medium ${
+                spaceFilter === sp
+                  ? 'bg-df-primary text-white'
+                  : 'border border-df-border bg-df-card text-df-muted hover:text-df-text'
+              }`}
+            >
+              {sp === 'ALL' ? 'All Projects' : sp === 'PROFESSIONAL' ? 'Work / Study / Client' : 'Personal'}
+            </button>
+          ))}
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {projects.map((p) => (
+          {projects
+            .filter((p) => spaceFilter === 'ALL' || (p.workflowSpace ?? 'PERSONAL') === spaceFilter)
+            .map((p) => (
             <div
               key={p.id}
               onClick={() => openProject(p.id)}
@@ -135,6 +197,7 @@ export default function ProjectsPage() {
                 </button>
               </div>
               <div className="mt-2 text-xs text-df-muted">
+                {p.projectKind ? `${p.projectKind.replace('_', ' ')} · ` : ''}
                 {p.completedTasks}/{p.totalTasks} tasks · {p.progressPercentage}%
                 {p.deadline && ` · Due ${p.deadline.slice(0, 10)}`}
               </div>

@@ -1,4 +1,4 @@
-import { GoalStatus, GoalType, MilestoneStatus } from '../shared';
+import { GoalStatus, GoalType, MilestoneStatus, WorkflowSpace } from '../shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
@@ -24,6 +24,11 @@ export class CreateGoalDto {
   @IsOptional()
   @IsEnum(GoalType)
   goalType?: GoalType;
+
+  @ApiPropertyOptional({ enum: WorkflowSpace, default: WorkflowSpace.PERSONAL })
+  @IsOptional()
+  @IsEnum(WorkflowSpace)
+  workflowSpace?: WorkflowSpace;
 
   @IsOptional()
   @IsDateString()
@@ -52,6 +57,10 @@ export class UpdateGoalDto {
   @IsOptional()
   @IsEnum(GoalStatus)
   status?: GoalStatus;
+
+  @IsOptional()
+  @IsEnum(WorkflowSpace)
+  workflowSpace?: WorkflowSpace;
 
   @IsOptional()
   @IsDateString()

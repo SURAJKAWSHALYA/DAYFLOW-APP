@@ -10,6 +10,7 @@ import {
   ProjectStatus,
   TaskPriority,
   TaskStatus,
+  WorkflowSpace,
 } from '../shared';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { DashboardService } from '../dashboard/dashboard.service';
@@ -144,12 +145,19 @@ export class AiToolsService {
             : undefined;
           const search =
             typeof rawArgs.search === 'string' ? rawArgs.search.slice(0, 100) : undefined;
+          const workflowSpace = rawArgs.workflowSpace
+            ? assertEnum(rawArgs.workflowSpace, Object.values(WorkflowSpace), 'workflowSpace')
+            : undefined;
+          const personaTag =
+            typeof rawArgs.personaTag === 'string' ? rawArgs.personaTag.trim().slice(0, 40) : undefined;
           result = await this.tasksService.list(ctx.userId, {
             limit,
             overdueOnly,
             status,
             priority,
             search,
+            workflowSpace,
+            personaTag,
           });
           break;
         }
@@ -247,12 +255,18 @@ export class AiToolsService {
               ? Math.max(5, Math.min(720, Math.trunc(rawArgs.estimatedMinutes)))
               : 30;
           const dueAt = rawArgs.dueAt ? assertIsoDate(rawArgs.dueAt, 'dueAt') : undefined;
+          const remindAt = rawArgs.remindAt ? assertIsoDate(rawArgs.remindAt, 'remindAt') : undefined;
           const projectId = assertOptionalUuid(rawArgs.projectId, 'projectId');
           const categoryId = assertOptionalUuid(rawArgs.categoryId, 'categoryId');
           const description =
             typeof rawArgs.description === 'string'
               ? rawArgs.description.trim().slice(0, 1000)
               : undefined;
+          const workflowSpace = rawArgs.workflowSpace
+            ? assertEnum(rawArgs.workflowSpace, Object.values(WorkflowSpace), 'workflowSpace')
+            : undefined;
+          const personaTag =
+            typeof rawArgs.personaTag === 'string' ? rawArgs.personaTag.trim().slice(0, 40) : undefined;
 
           result = await this.tasksService.create(
             ctx.userId,
@@ -261,9 +275,12 @@ export class AiToolsService {
               priority,
               estimatedMinutes,
               dueAt,
+              remindAt,
               projectId,
               categoryId,
               description,
+              workflowSpace,
+              personaTag,
             },
             ctx.timezone,
           );

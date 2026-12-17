@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import {
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class AiChatDto {
   @ApiPropertyOptional()
@@ -12,6 +22,24 @@ export class AiChatDto {
   @MinLength(1)
   @MaxLength(2000)
   message!: string;
+
+  @ApiPropertyOptional({ enum: ['TEXT', 'VOICE'], default: 'TEXT' })
+  @IsOptional()
+  @IsIn(['TEXT', 'VOICE'])
+  inputMode?: 'TEXT' | 'VOICE';
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 1 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  speechConfidence?: number;
+
+  @ApiPropertyOptional({ example: 'en-US' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  speechLanguage?: string;
 }
 
 export class CreateAiConversationDto {

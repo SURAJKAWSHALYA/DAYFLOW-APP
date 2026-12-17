@@ -1,10 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { ThemePreference } from '../shared';
+import { PersonaMode, ThemePreference } from '../shared';
 import {
+  IsArray,
   IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -67,6 +69,27 @@ export class UpdateProfileDto {
   @IsOptional()
   @Matches(/^\d{2}:\d{2}$/)
   workDayEnd?: string;
+
+  @ApiPropertyOptional({ enum: PersonaMode })
+  @IsOptional()
+  @IsEnum(PersonaMode)
+  activePersona?: PersonaMode;
+
+  @ApiPropertyOptional({ enum: PersonaMode, isArray: true })
+  @IsOptional()
+  @IsArray()
+  @IsEnum(PersonaMode, { each: true })
+  enabledPersonas?: PersonaMode[];
+
+  @ApiPropertyOptional({ example: 'ALL' })
+  @IsOptional()
+  @IsIn(['ALL', 'PERSONAL', 'PROFESSIONAL'])
+  workflowSpaceFilter?: 'ALL' | 'PERSONAL' | 'PROFESSIONAL';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  personaSettings?: Record<string, unknown>;
 }
 
 export class UpdateNotificationPreferencesDto {

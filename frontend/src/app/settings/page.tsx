@@ -38,6 +38,13 @@ export default function SettingsPage() {
   const [workDayStart, setWorkDayStart] = useState('08:00');
   const [workDayEnd, setWorkDayEnd] = useState('22:00');
   const [dailyFocusTarget, setDailyFocusTarget] = useState(120);
+  const [activePersona, setActivePersona] = useState<
+    'GENERAL' | 'STUDENT' | 'EMPLOYEE' | 'FREELANCER' | 'ENTREPRENEUR'
+  >('GENERAL');
+  const [enabledPersonas, setEnabledPersonas] = useState<string[]>(['GENERAL']);
+  const [workflowSpaceFilter, setWorkflowSpaceFilter] = useState<
+    'ALL' | 'PERSONAL' | 'PROFESSIONAL'
+  >('ALL');
   const [planningTime, setPlanningTime] = useState('21:00');
   const [morningSummaryTime, setMorningSummaryTime] = useState('07:30');
   const [dailyPlanningEnabled, setDailyPlanningEnabled] = useState(true);
@@ -85,6 +92,9 @@ export default function SettingsPage() {
     setWorkDayStart(user.preferences?.workDayStart ?? '08:00');
     setWorkDayEnd(user.preferences?.workDayEnd ?? '22:00');
     setDailyFocusTarget(user.preferences?.dailyFocusTarget ?? 120);
+    setActivePersona(user.preferences?.activePersona ?? 'GENERAL');
+    setEnabledPersonas(user.preferences?.enabledPersonas ?? [user.preferences?.activePersona ?? 'GENERAL']);
+    setWorkflowSpaceFilter(user.preferences?.workflowSpaceFilter ?? 'ALL');
     setPlanningTime(user.notificationPreferences?.planningTime ?? '21:00');
     setMorningSummaryTime(user.notificationPreferences?.morningSummaryTime ?? '07:30');
     setDailyPlanningEnabled(user.notificationPreferences?.dailyPlanningEnabled ?? true);
@@ -155,6 +165,9 @@ export default function SettingsPage() {
             workDayStart,
             workDayEnd,
             dailyFocusTarget: focusTarget,
+            activePersona,
+            enabledPersonas: Array.from(new Set([activePersona, ...enabledPersonas])),
+            workflowSpaceFilter,
           }),
         }),
         apiFetch('/users/me/notifications', {
@@ -374,6 +387,87 @@ export default function SettingsPage() {
                 onChange={(e) => setWorkDayEnd(e.target.value)}
                 className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
               />
+            </div>
+          </div>
+
+          <div className="space-y-3 border-t border-df-border pt-5">
+            <h2 className="text-base font-semibold">Productivity Persona &amp; Combined Workflows</h2>
+            <p className="text-xs text-df-muted">
+              Choose your active productivity mode and optionally combine personal with academic or professional workflows.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-df-muted">
+                  Active Productivity Mode
+                </label>
+                <select
+                  aria-label="Active Productivity Mode"
+                  value={activePersona}
+                  onChange={(e) => {
+                    const next = e.target.value as
+                      | 'GENERAL'
+                      | 'STUDENT'
+                      | 'EMPLOYEE'
+                      | 'FREELANCER'
+                      | 'ENTREPRENEUR';
+                    setActivePersona(next);
+                    if (!enabledPersonas.includes(next)) {
+                      setEnabledPersonas((prev) => [...prev, next]);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+                >
+                  <option value="GENERAL">General Personal Productivity</option>
+                  <option value="STUDENT">Student Mode</option>
+                  <option value="EMPLOYEE">Employee / Professional Mode</option>
+                  <option value="FREELANCER">Freelancer Mode</option>
+                  <option value="ENTREPRENEUR">Entrepreneur Mode</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-df-muted">
+                  Default Workflow Filter
+                </label>
+                <select
+                  aria-label="Default Workflow Filter"
+                  value={workflowSpaceFilter}
+                  onChange={(e) =>
+                    setWorkflowSpaceFilter(e.target.value as 'ALL' | 'PERSONAL' | 'PROFESSIONAL')
+                  }
+                  className="w-full rounded-lg border border-df-border bg-df-bg px-3 py-2 text-sm"
+                >
+                  <option value="ALL">Combined (Personal + Work/Study)</option>
+                  <option value="PROFESSIONAL">Work / Study / Client Only</option>
+                  <option value="PERSONAL">Personal Only</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs">
+              {(
+                [
+                  ['GENERAL', 'General Personal'],
+                  ['STUDENT', 'Student'],
+                  ['EMPLOYEE', 'Employee / Work'],
+                  ['FREELANCER', 'Freelancer'],
+                  ['ENTREPRENEUR', 'Entrepreneur'],
+                ] as const
+              ).map(([code, label]) => (
+                <label key={code} className="flex items-center gap-1.5 rounded-lg border border-df-border bg-df-bg px-2.5 py-1.5">
+                  <input
+                    type="checkbox"
+                    checked={enabledPersonas.includes(code) || activePersona === code}
+                    disabled={activePersona === code}
+                    onChange={(e) => {
+                      setEnabledPersonas((prev) =>
+                        e.target.checked
+                          ? Array.from(new Set([...prev, code]))
+                          : prev.filter((item) => item !== code),
+                      );
+                    }}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
             </div>
           </div>
 

@@ -29,10 +29,13 @@ declare module 'lucide-react' {
   export const EyeOff: LucideIcon;
   export const Flame: LucideIcon;
   export const FolderKanban: LucideIcon;
+  export const Globe: LucideIcon;
   export const LayoutDashboard: LucideIcon;
   export const ListTodo: LucideIcon;
   export const LogOut: LucideIcon;
   export const Menu: LucideIcon;
+  export const Mic: LucideIcon;
+  export const MicOff: LucideIcon;
   export const Moon: LucideIcon;
   export const NotebookPen: LucideIcon;
   export const Pause: LucideIcon;
@@ -52,5 +55,7 @@ declare module 'lucide-react' {
   export const Timer: LucideIcon;
   export const Trash2: LucideIcon;
   export const TrendingUp: LucideIcon;
+  export const Volume2: LucideIcon;
+  export const VolumeX: LucideIcon;
   export const X: LucideIcon;
 }

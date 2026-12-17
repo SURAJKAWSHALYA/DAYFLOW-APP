@@ -48,6 +48,14 @@ export class UsersService {
         ...(dto.dailyFocusTarget !== undefined ? { dailyFocusTarget: dto.dailyFocusTarget } : {}),
         ...(dto.workDayStart !== undefined ? { workDayStart: dto.workDayStart } : {}),
         ...(dto.workDayEnd !== undefined ? { workDayEnd: dto.workDayEnd } : {}),
+        ...(dto.activePersona !== undefined ? { activePersona: dto.activePersona as never } : {}),
+        ...(dto.enabledPersonas !== undefined ? { enabledPersonas: dto.enabledPersonas } : {}),
+        ...(dto.workflowSpaceFilter !== undefined
+          ? { workflowSpaceFilter: dto.workflowSpaceFilter }
+          : {}),
+        ...(dto.personaSettings !== undefined
+          ? { personaSettings: dto.personaSettings as never }
+          : {}),
       };
 
       if (Object.keys(prefFields).length > 0) {
